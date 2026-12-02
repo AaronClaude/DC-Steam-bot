@@ -1,8 +1,20 @@
 {
   "208650": {
     "name": "Batman\u2122: Arkham Knight",
-    "users": [
-      470589934932197416
+    "watchers": [
+      {
+        "user_id": 470589934932197416,
+        "guild_id": null
+      }
+    ]
+  },
+  "377160": {
+    "name": "Fallout 4",
+    "watchers": [
+      {
+        "user_id": 470589934932197416,
+        "guild_id": 1576449816932913303
+      }
     ]
   }
 }
