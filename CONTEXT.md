@@ -7,11 +7,11 @@ This document provides complete technical context for developers and AI assistan
 ## 1. Overview
 A Python (`3.10+`) Discord bot built with `discord.py`, `aiohttp`, and `python-dotenv` that:
 - Monitors live Steam game discounts across the **full Steam Store catalog** (8,000+ discounted games) plus featured **Daily Deals** and **Specials**.
-- Posts new deals to **multiple configured Discord channels across different servers** in clean 10-embed batches with prices, discount %, duration countdowns, and clickable Steam store links (`/app/`, `/sub/`, `/bundle/`).
-- Announces major Steam seasonal sales from `sales.json` (start banner + 24-hour ending reminder) per channel.
-- Auto-removes expired deal messages across all tracked channels and auto-prunes expired entries from `seen_deals.json`.
-- Provides per-server, per-user game watchlists (`/watch` with live Steam autocomplete, `/unwatch`, `/watchlist`), channel management (`/addchannel`, `/removechannel`, `/channels`), a paginated `/deals` browser (`◀ Prev` / `Next ▶`), `/nextsale`, server-scoped `/revert`, and `/help`.
-- Includes an interactive terminal CLI dashboard (`status`, `channels`, `add`, `remove`, `check`, `deals`, `revert`, `help`, `quit`) that automatically disables itself when run headless.
+- Posts new deals to a configured Discord channel in clean 10-embed batches with prices, discount %, duration countdowns, and clickable Steam store links (`/app/`, `/sub/`, `/bundle/`).
+- Announces major Steam seasonal sales from `sales.json` (start banner + 24-hour ending reminder).
+- Auto-removes expired deal messages from Discord and auto-prunes expired entries from `seen_deals.json`.
+- Provides per-user game watchlists (`/watch` with live Steam autocomplete, `/unwatch`, `/watchlist`), a paginated `/deals` browser (`◀ Prev` / `Next ▶`), `/nextsale`, `/revert`, and `/help`.
+- Includes an interactive terminal CLI dashboard (`status`, `check`, `deals`, `revert`, `help`, `quit`) that automatically disables itself when run headless.
 
 ---
 
@@ -21,6 +21,10 @@ A Python (`3.10+`) Discord bot built with `discord.py`, `aiohttp`, and `python-d
 | File | Purpose |
 | --- | --- |
 | `bot.py` | Main bot application (Discord client, Steam API fetchers, scheduler, slash commands, CLI UI). |
+| `web_app.py` | `aiohttp.web` server running the Web Dashboard + REST API alongside the Discord bot on `$PORT`. |
+| `web/index.html` | Steam-themed responsive web dashboard UI (controls, live logs, settings, watchlist, live deals browser). |
+| `Procfile` / `Dockerfile` | Ready-to-publish cloud deployment configs for Render, Railway, and Fly.io. |
+| `start_web.bat` | Windows launcher that opens `http://localhost:8080` and starts `web_app.py`. |
 | `sales.json` | Editable calendar of major Steam seasonal sales (hot-reloaded on every check). |
 | `requirements.txt` | Python dependencies (`discord.py>=2.4`, `aiohttp>=3.9`, `python-dotenv>=1.0`). |
 | `.env.example` | Safe environment template copied automatically to `.env` on first run on a new PC. |
@@ -33,10 +37,9 @@ A Python (`3.10+`) Discord bot built with `discord.py`, `aiohttp`, and `python-d
 | File | Purpose |
 | --- | --- |
 | `.env` | **Secret** bot token and local config (never committed). |
-| `channels.json` | Dynamically managed alert channel IDs across servers (combined with `.env` `CHANNEL_IDS` / `CHANNEL_ID`). |
-| `seen_deals.json` | Per-channel deduplication keys for posted deals, seasonal banners, and watchlist pings (auto-pruned). |
-| `sent_messages.json` | Tracked Discord message IDs, `channel_id`, and expiration timestamps for auto-removal and scoped `/revert`. |
-| `watchlist.json` | Per-game list of watchers (`user_id` + `guild_id`) so pings only fire in the server where a user watched the game. |
+| `seen_deals.json` | Deduplication keys for posted deals, seasonal banners, and watchlist pings (auto-pruned). |
+| `sent_messages.json` | Tracked Discord message IDs + expiration timestamps for auto-removal and instant `/revert`. |
+| `watchlist.json` | Per-game list of Discord user IDs watching that Steam App ID. |
 
 ---
 
@@ -44,14 +47,13 @@ A Python (`3.10+`) Discord bot built with `discord.py`, `aiohttp`, and `python-d
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
 | `DISCORD_TOKEN` | Yes | — | Discord bot token from the Developer Portal. |
-| `CHANNEL_IDS` | No | *(empty)* | Comma- or whitespace-separated Discord channel IDs across one or more servers. Can also be managed live via `/addchannel` & `/removechannel`. |
-| `CHANNEL_ID` | No | *(empty)* | Legacy single-channel (or comma-separated) alias merged with `CHANNEL_IDS`. |
+| `CHANNEL_ID` | Yes | — | Target Discord text channel ID (numeric). |
 | `STEAM_COUNTRY` | No | `PH` | Steam store region/currency code (e.g. `PH`, `US`, `GB`). |
 | `MIN_DISCOUNT` | No | `50` | Minimum discount percentage to post in scheduled deal alerts and `/deals`. |
 | `CHECK_INTERVAL_MINUTES` | No | `30` | Minutes between scheduled `check_sales()` runs. |
-| `MAX_DEALS_PER_CHECK` | No | `50` | Maximum number of new deals posted per check cycle per channel (chunked by 10 embeds/message). |
+| `MAX_DEALS_PER_CHECK` | No | `50` | Maximum number of new deals posted per check cycle (chunked by 10 embeds/message). |
 
-> If `.env` is missing on startup, `bot.py` auto-creates it from `.env.example` (or a default template) and exits with a prompt to fill in `DISCORD_TOKEN`.
+> If `.env` is missing on startup, `bot.py` auto-creates it from `.env.example` and exits with a prompt to fill in `DISCORD_TOKEN` and `CHANNEL_ID`.
 
 ---
 
@@ -83,70 +85,46 @@ A Python (`3.10+`) Discord bot built with `discord.py`, `aiohttp`, and `python-d
 ```
 *(Naive ISO timestamps are automatically normalized to UTC.)*
 
-### `channels.json`
-```json
-{
-  "channels": [111111111111111111, 222222222222222222],
-  "removed_env": []
-}
-```
-Active alert channels are computed as `(ENV_CHANNEL_IDS - removed_env) ∪ channels`.
-
 ### `seen_deals.json`
-Object mapping `channel_id` (as string) to a sorted list of seen keys:
-```json
-{
-  "111111111111111111": [
-    "deal:0:1091500:20798",
-    "watch:208650:20794",
-    "winter-2026:announced"
-  ]
-}
-```
-*(Backward-compatible with legacy single-channel string arrays, automatically migrated to the original configured channel.)*
+Sorted list of strings:
+- `deal:{type}:{id}:{expiration_day}` (or `deal:{type}:{id}` if no expiration)
+- `watch:{appid}:{expiration_day}`
+- `{sale_id}:announced`, `{sale_id}:ending`
 
 ### `sent_messages.json`
 ```json
 [
-  {
-    "id": 1234567890123456789,
-    "channel_id": 111111111111111111,
-    "expires_at": 1796950800
-  }
+  { "id": 1234567890123456789, "expires_at": 1796950800 }
 ]
 ```
-*(Backward-compatible with plain integer ID arrays and legacy records without `channel_id`.)*
+*(Backward-compatible with plain integer ID arrays.)*
 
 ### `watchlist.json`
 ```json
 {
   "1091500": {
     "name": "Cyberpunk 2077",
-    "watchers": [
-      { "user_id": 111222333444555666, "guild_id": 999888777666555444 }
-    ]
+    "users": [111222333444555666]
   }
 }
 ```
-*(Backward-compatible with legacy `"users": [int, ...]` lists.)*
 
 ---
 
 ## 6. Execution Flow & Guardrails
 
 1. **Single-Instance Lock**: Binds `127.0.0.1:47653` at startup to prevent running duplicate bot processes.
-2. **Instant Multi-Server Slash Command Sync**: On `on_ready()`, copies commands to each connected guild, syncs them immediately, clears stale remote global commands to prevent duplicates, and restores commands in memory so `on_guild_join()` syncs them immediately whenever the bot is invited to a new server.
-3. **Scheduled Loop (`check_sales` → `run_check_cycle`)**:
-   - Guarded by an `asyncio.Lock` to prevent overlapping manual (`/addchannel post_now:True` / CLI `check`) and scheduled runs.
-   - Prunes expired `deal:*` / `watch:*` keys across all channel buckets in `seen_deals.json`.
-   - Deletes expired bot messages per channel (`cleanup_expired_messages`).
-   - Fetches current Steam deals (`fetch_deals`) and watchlist prices (`fetch_watchlist_prices`) **once per cycle**, then broadcasts independently to each configured channel.
-   - Tracks `seen_deals.json` per channel so newly added channels receive current deals immediately, and permission/access failures in one server never block other servers.
-   - Checks `watchlist.json` per channel and pings only watchers belonging to that channel's server (`guild_id`).
+2. **Instant Slash Command Sync**: On `on_ready()`, copies commands to each connected guild, syncs them immediately, and clears stale global commands to prevent duplicates.
+3. **Scheduled Loop (`check_sales`)**:
+   - Prunes expired `deal:*` / `watch:*` keys from `seen_deals.json`.
+   - Deletes expired bot messages from Discord (`cleanup_expired_messages`).
+   - Fetches current Steam deals (`fetch_deals`), filters out already-seen keys, and sends up to `MAX_DEALS_PER_CHECK` new deals chunked into 10-embed messages (`0.5s` delay between chunks).
+   - Posts one-time seasonal sale launch banner and 24-hour ending reminder if a `sales.json` entry is active (picks latest `start` if overlapping).
+   - Checks `watchlist.json` and pings watching users when any watched game has `discount_percent > 0`.
 4. **Anti-Spam & Crash Safety**:
    - Deal keys round `discount_expiration` to the day (`exp_ts // 86400`) to ignore minor timestamp jitter.
    - All JSON state files are written atomically via `.json.tmp` + `os.replace()` using UTF-8.
    - If `seen_deals.json` is unreadable/corrupted, the check cycle is skipped rather than resetting state and re-spamming.
-5. **Scoped Instant Revert (`revert_all_messages`)**:
-   - In Discord, `/revert` only deletes bot messages and resets `seen_deals.json` for the current server's alert channel(s) (or a specific channel in that server), never touching other servers.
-   - In the CLI, `revert` clears all configured channels, or `revert <channel_id>` clears a single channel.
+5. **Instant Revert (`revert_all_messages`)**:
+   - Combines tracked IDs from `sent_messages.json` with the last 100 bot-authored messages in channel history.
+   - Uses Discord bulk delete (`channel.delete_messages`) for messages `< 14` days old and concurrent individual deletes as fallback, then resets `sent_messages.json` and `seen_deals.json`.

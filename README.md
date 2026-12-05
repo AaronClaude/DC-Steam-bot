@@ -1,6 +1,6 @@
 # Steam Sale Discord Bot
 
-Discord bot that tracks live Steam deals across the full Steam catalog, posts to multiple channels across different Discord servers, announces seasonal sales, supports per-server/per-user game watchlists with live Steam autocomplete, auto-removes expired deals, and includes an interactive CLI dashboard.
+Discord bot that tracks live Steam deals across the full Steam catalog, announces seasonal sales, supports per-user game watchlists with live Steam autocomplete, auto-removes expired deals, and includes an interactive CLI dashboard.
 
 ## Setup on a New Computer
 
@@ -12,37 +12,40 @@ Discord bot that tracks live Steam deals across the full Steam catalog, posts to
 
 2. **Configure `.env`**
    - Copy `.env.example` to `.env` (or double-click `start_bot.bat` once to auto-create `.env`).
-   - Open `.env` and fill in your `DISCORD_TOKEN`.
-   - *(Optional)* Set `CHANNEL_IDS=111111111111111111,222222222222222222` (comma-separated channel IDs across any number of servers; single `CHANNEL_ID=...` is still supported). You can also add/remove channels live inside Discord using `/addchannel` and `/removechannel`.
+   - Open `.env` and fill in your `DISCORD_TOKEN` and `CHANNEL_ID`.
    - *(Optional)* Adjust `STEAM_COUNTRY`, `MIN_DISCOUNT`, `CHECK_INTERVAL_MINUTES`, and `MAX_DEALS_PER_CHECK`.
 
 3. **Run the bot**
-   - **Windows**: Double-click `start_bot.bat` (auto-installs packages from `requirements.txt` if missing).
+   - **Web Dashboard + Bot (Recommended — Windows)**: Double-click `start_web.bat` (opens `http://localhost:8080` and runs the Discord bot).
+   - **Terminal CLI + Bot (Windows)**: Double-click `start_bot.bat`.
    - **Linux / macOS**:
      ```bash
      pip install -r requirements.txt
-     python bot.py
+     python web_app.py   # Web Dashboard + Bot on http://localhost:8080
+     # or: python bot.py # Terminal CLI + Bot
      ```
 
-4. **Use across multiple servers & channels**
-   - Invite the bot to each Discord server where you want alerts (with **Send Messages**, **Embed Links**, and **Manage Messages** permissions in the target channels).
-   - Slash commands sync automatically when the bot joins a new server.
-   - Run `/addchannel` in each channel where you want Steam deals posted (pass `post_now: True` to post current deals immediately), or list their IDs in `CHANNEL_IDS` in `.env`.
+## Publish Online (Render / Railway / Fly.io)
+1. Push this repo to GitHub (`.env` is gitignored automatically).
+2. Connect the repo as a **Web Service** on [Render](https://render.com), [Railway](https://railway.app), or [Fly.io](https://fly.io) — `Procfile` and `Dockerfile` are already included.
+3. Set environment variables in your host's dashboard:
+   - `DISCORD_CLIENT_ID` & `DISCORD_CLIENT_SECRET` *(enables **Sign in with Discord** OAuth2 login; add `https://your-site/auth/callback` as a Redirect URI in Discord Developer Portal → OAuth2)*
+   - `ALLOWED_DISCORD_IDS` *(recommended: your Discord User ID so only you are authorized)*
+   - `DISCORD_TOKEN` & `CHANNEL_ID` *(optional upfront — you can also paste your Bot Token and select your Server/Channel directly inside the Web Dashboard after logging in!)*
+   - *(Optional)* `STEAM_COUNTRY`, `MIN_DISCOUNT`, `MAX_DEALS_PER_CHECK`, `CHECK_INTERVAL_MINUTES`, `SESSION_SECRET`
+4. Open your published URL anytime to sign in with Discord, paste/verify your bot token, pick your server & channel, browse live Steam deals, trigger **Check & Post Now**, or **Revert All Messages**.
 
 ## Discord Slash Commands
 - `/deals` — Browse up to 50 live Steam deals with `◀ Prev` / `Next ▶` buttons
 - `/nextsale` — Show the live or next upcoming Steam seasonal sale
-- `/watch <game>` — Watch a Steam game (with live Steam autocomplete) and get pinged in that server when it goes on sale
-- `/unwatch <game>` — Remove a game from your watchlist in that server
-- `/watchlist` — View your watched Steam games in that server
-- `/addchannel [channel] [post_now]` — Add a channel in the current server to receive Steam sale alerts *(Manage Channels)*
-- `/removechannel [channel]` — Remove a channel in the current server from Steam sale alerts *(Manage Channels)*
-- `/channels` — List configured alert channels in the current server
-- `/revert [channel]` — Instantly delete all bot messages in this server's alert channel(s) without affecting other servers *(Manage Messages)*
+- `/watch <game>` — Watch a Steam game (with live Steam autocomplete) and get pinged when it goes on sale
+- `/unwatch <game>` — Remove a game from your watchlist
+- `/watchlist` — View your watched Steam games
+- `/revert` — Instantly delete all bot messages in the alert channel *(Manage Messages)*
 - `/help` — Show all bot commands
 
 ## CLI Commands
-Type in the bot terminal: `status` (`s`), `channels` (`ch`), `add <channel_id>`, `remove <channel_id>`, `check` (`c`), `deals` (`d`), `revert [channel_id]` (`r`), `help` (`h`), `quit` (`q`).
+Type in the bot terminal: `status` (`s`), `check` (`c`), `deals` (`d`), `revert` (`r`), `help` (`h`), `quit` (`q`).
 
 ## Technical Context
 See [CONTEXT.md](CONTEXT.md) for the full architecture, Steam API details, JSON schemas, and design guardrails.

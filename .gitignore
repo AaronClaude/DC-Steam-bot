@@ -1,0 +1,14 @@
+# Secrets (NEVER commit your Discord token!)
+.env
+
+# Runtime state files (generated automatically per machine)
+seen_deals.json
+sent_messages.json
+watchlist.json
+*.json.tmp
+
+# Python / virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
