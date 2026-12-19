@@ -6,6 +6,8 @@ import json
 import logging
 import os
 import secrets
+import socket
+import sys
 import time
 import urllib.parse
 import webbrowser
@@ -27,8 +29,8 @@ WEB_DIR = BASE / "web"
 
 HOST = os.getenv("HOST", "0.0.0.0")
 PORT = int(os.getenv("PORT", "8080"))
-DASHBOARD_PASSWORD = os.getenv("DASHBOARD_PASSWORD", "").strip()
 AUTO_START_BOT = os.getenv("AUTO_START_BOT", "true").strip().lower() not in ("0", "false", "no")
+
 
 def _client_id_from_token(token: str) -> str:
     """Derive the Discord Application/Client ID automatically from a Discord Bot Token."""
@@ -43,7 +45,7 @@ def _client_id_from_token(token: str) -> str:
         return ""
 
 
-# Discord OAuth2 settings
+# Discord OAuth2 settings (mandatory login gate)
 DISCORD_API = "https://discord.com/api/v10"
 _env_client_id = os.getenv("DISCORD_CLIENT_ID", "").strip()
 DISCORD_CLIENT_ID = _env_client_id if _env_client_id.isdigit() else _client_id_from_token(bot.TOKEN)
@@ -53,6 +55,7 @@ ALLOWED_DISCORD_IDS = {
     x.strip() for x in os.getenv("ALLOWED_DISCORD_IDS", "").split(",") if x.strip().isdigit()
 }
 AUTO_LOCK_FIRST_USER = os.getenv("AUTO_LOCK_FIRST_USER", "true").strip().lower() not in ("0", "false", "no")
+
 _env_session_secret = os.getenv("SESSION_SECRET", "").strip()
 if not _env_session_secret:
     _env_session_secret = secrets.token_hex(32)
@@ -62,10 +65,20 @@ if not _env_session_secret:
         pass
 SESSION_SECRET = _env_session_secret
 SESSION_COOKIE = "steam_bot_session"
-SESSION_TTL_SECONDS = 86400 * 7  # 7 days
+
+# Default: browser-session cookie (0 days -> expires when browser closes, always prompting Discord login on fresh launch)
+# Set SESSION_PERSIST_DAYS=7 in .env if you want persistent cookies across browser restarts.
+try:
+    SESSION_PERSIST_DAYS = max(0, int(os.getenv("SESSION_PERSIST_DAYS", "0")))
+except ValueError:
+    SESSION_PERSIST_DAYS = 0
+SESSION_TOKEN_TTL = 86400 * SESSION_PERSIST_DAYS if SESSION_PERSIST_DAYS > 0 else 43200  # 12h max for browser session
+
+# Recommended bot permissions: View Channel + Send Messages + Embed Links + Read Message History + Manage Messages + Mention Everyone
+BOT_INVITE_PERMISSIONS = 274877975552
 
 # ---------- in-memory log buffer for live dashboard logs ----------
-LOG_BUFFER: deque[dict] = deque(maxlen=150)
+LOG_BUFFER: deque[dict] = deque(maxlen=200)
 
 
 class MemoryLogHandler(logging.Handler):
@@ -87,12 +100,46 @@ _bot_task: asyncio.Task | None = None
 _bot_error: str | None = None
 
 
+def _is_cloud_env() -> bool:
+    return any(os.getenv(k) for k in ("RENDER", "RAILWAY_ENVIRONMENT", "FLY_APP_NAME", "DYNO", "KOYEB_APP_NAME"))
+
+
+def _is_local_request(request: web.Request) -> bool:
+    """Return True only when accessed directly from localhost (not via cloud/reverse proxy)."""
+    if _is_cloud_env():
+        return False
+    if request.headers.get("X-Forwarded-For") or request.headers.get("X-Real-IP"):
+        return False
+    remote = request.remote or ""
+    return remote in ("127.0.0.1", "::1", "localhost")
+
+
 def _oauth_configured() -> bool:
     return bool(
         DISCORD_CLIENT_ID.isdigit()
         and DISCORD_CLIENT_SECRET
-        and DISCORD_CLIENT_SECRET != "paste_client_secret_here"
+        and DISCORD_CLIENT_SECRET not in ("paste_client_secret_here", "paste-your-client-secret-here")
     )
+
+
+def _bot_invite_url() -> str | None:
+    app_id = ""
+    if bot.bot.user is not None:
+        app_id = str(bot.bot.user.id)
+    elif bot.TOKEN:
+        app_id = _client_id_from_token(bot.TOKEN)
+    elif DISCORD_CLIENT_ID.isdigit():
+        app_id = DISCORD_CLIENT_ID
+    if not app_id:
+        return None
+    params = urllib.parse.urlencode(
+        {
+            "client_id": app_id,
+            "permissions": str(BOT_INVITE_PERMISSIONS),
+            "scope": "bot applications.commands",
+        }
+    )
+    return f"https://discord.com/oauth2/authorize?{params}"
 
 
 def _redirect_uri(request: web.Request) -> str:
@@ -146,16 +193,47 @@ def _bot_state() -> str:
     return "connecting"
 
 
+async def _stop_scheduler_cleanly() -> None:
+    if bot.check_sales.is_running():
+        task = bot.check_sales.get_task()
+        bot.check_sales.cancel()
+        if task is not None:
+            try:
+                await asyncio.wait_for(asyncio.shield(task), timeout=5.0)
+            except (asyncio.CancelledError, asyncio.TimeoutError, Exception):
+                pass
+
+
 async def _run_bot_task() -> None:
     global _bot_error
-    _bot_error = None
-    try:
-        await bot.bot.start(bot.TOKEN)
-    except asyncio.CancelledError:
-        pass
-    except Exception as exc:
-        _bot_error = str(exc)
-        bot.log.exception("Discord bot stopped with error")
+    backoff = 5
+    while True:
+        _bot_error = None
+        try:
+            await bot.bot.start(bot.TOKEN)
+            return  # Normal clean shutdown via bot.close()
+        except asyncio.CancelledError:
+            raise
+        except discord.LoginFailure as exc:
+            _bot_error = "Invalid Discord bot token. Paste a fresh token from the Discord Developer Portal."
+            bot.log.error("Discord login failed: %s", exc)
+            return
+        except discord.PrivilegedIntentsRequired as exc:
+            _bot_error = str(exc)
+            bot.log.error("Privileged intents error: %s", exc)
+            return
+        except Exception as exc:
+            _bot_error = f"{exc} (retrying in {backoff}s...)"
+            bot.log.warning("Discord connection error (%s). Retrying in %ds...", exc, backoff)
+            try:
+                if not bot.bot.is_closed():
+                    await bot.bot.close()
+            except Exception:
+                pass
+            await _stop_scheduler_cleanly()
+            await asyncio.sleep(backoff)
+            backoff = min(backoff * 2, 60)
+            bot.reset_bot_client()
 
 
 def start_bot_background() -> bool:
@@ -172,8 +250,7 @@ def start_bot_background() -> bool:
 
 async def restart_bot_with_token(new_token: str) -> None:
     global _bot_task, _bot_error
-    if bot.check_sales.is_running():
-        bot.check_sales.cancel()
+    await _stop_scheduler_cleanly()
     if _bot_task is not None and not _bot_task.done():
         if not bot.bot.is_closed():
             await bot.bot.close()
@@ -188,73 +265,121 @@ async def restart_bot_with_token(new_token: str) -> None:
     _bot_task = asyncio.create_task(_run_bot_task())
 
 
-# ---------- auth middleware ----------
+# ---------- auth middleware (STRICT mandatory Discord OAuth2 gate) ----------
 @web.middleware
 async def auth_middleware(request: web.Request, handler):
     path = request.path
 
-    # Always allow healthcheck, OAuth routes, auth-status check, and the HTML shell
-    if path in ("/", "/health", "/api/auth/me") or path.startswith("/auth/"):
+    # Public routes needed for healthcheck, login gate UI, OAuth flow, and first-time OAuth setup
+    if path in ("/", "/health", "/api/auth/me", "/api/auth/setup") or path.startswith("/auth/"):
         return await handler(request)
 
-    # 1) If Discord OAuth2 is configured, require a verified Discord session for all /api/* calls
-    if _oauth_configured():
-        user = _get_session_user(request)
-        if not user:
-            return web.json_response(
-                {"ok": False, "error": "Please sign in with Discord first."},
-                status=401,
-            )
-        request["user"] = user
-        return await handler(request)
-
-    # 2) Otherwise fall back to optional DASHBOARD_PASSWORD (HTTP Basic Auth)
-    if DASHBOARD_PASSWORD:
-        auth_header = request.headers.get("Authorization", "")
-        if auth_header.startswith("Basic "):
-            try:
-                decoded = base64.b64decode(auth_header[6:]).decode("utf-8")
-                _, password = decoded.split(":", 1)
-                if secrets.compare_digest(password, DASHBOARD_PASSWORD):
-                    return await handler(request)
-            except Exception:
-                pass
-        return web.Response(
+    # Strictly require Discord OAuth2 configuration AND an authenticated Discord session for ALL /api/* calls
+    if not _oauth_configured():
+        return web.json_response(
+            {
+                "ok": False,
+                "code": "oauth_not_configured",
+                "error": "Discord Login must be configured and authorized before accessing the dashboard.",
+            },
             status=401,
-            text="Authentication required. Enter any username and your DASHBOARD_PASSWORD.",
-            headers={"WWW-Authenticate": 'Basic realm="Steam Sale Bot Dashboard"'},
         )
 
+    user = _get_session_user(request)
+    if not user:
+        return web.json_response(
+            {
+                "ok": False,
+                "code": "login_required",
+                "error": "Please sign in and authorize with Discord first.",
+            },
+            status=401,
+        )
+
+    request["user"] = user
     return await handler(request)
 
 
 # ---------- OAuth2 handlers ----------
 async def auth_me_handler(request: web.Request) -> web.Response:
-    user = _get_session_user(request)
+    oauth_ready = _oauth_configured()
+    user = _get_session_user(request) if oauth_ready else None
     return web.json_response(
         {
-            "oauth_configured": _oauth_configured(),
+            "oauth_configured": oauth_ready,
             "logged_in": bool(user),
             "user": user,
+            "client_id": DISCORD_CLIENT_ID if DISCORD_CLIENT_ID.isdigit() else "",
             "redirect_uri": _redirect_uri(request),
             "restricted_to_allowed_ids": bool(ALLOWED_DISCORD_IDS),
+            "can_configure_oauth": (not oauth_ready) or _is_local_request(request),
+        }
+    )
+
+
+async def auth_setup_handler(request: web.Request) -> web.Response:
+    """Save Discord OAuth2 Client ID & Secret from the Login Gate (first-time setup or localhost owner)."""
+    global DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET
+
+    if _oauth_configured() and not _is_local_request(request):
+        return web.json_response(
+            {"ok": False, "error": "Discord OAuth2 is already configured. Update environment variables on your host to change it."},
+            status=403,
+        )
+
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "Invalid JSON body."}, status=400)
+
+    client_id = str(body.get("client_id", "")).strip() or DISCORD_CLIENT_ID
+    client_secret = str(body.get("client_secret", "")).strip()
+    allowed_raw = str(body.get("allowed_discord_ids", "")).strip()
+
+    if not client_id.isdigit():
+        return web.json_response(
+            {"ok": False, "error": "Client ID must be the numeric Application ID from Discord Developer Portal."},
+            status=400,
+        )
+    if not client_secret or len(client_secret) < 10 or "paste" in client_secret.lower():
+        return web.json_response(
+            {"ok": False, "error": "Please paste a valid Discord OAuth2 Client Secret."},
+            status=400,
+        )
+
+    DISCORD_CLIENT_ID = client_id
+    DISCORD_CLIENT_SECRET = client_secret
+    bot.save_env_var("DISCORD_CLIENT_ID", client_id)
+    bot.save_env_var("DISCORD_CLIENT_SECRET", client_secret)
+
+    if allowed_raw:
+        parsed_ids = [x.strip() for x in allowed_raw.split(",") if x.strip().isdigit()]
+        if parsed_ids:
+            ALLOWED_DISCORD_IDS.clear()
+            ALLOWED_DISCORD_IDS.update(parsed_ids)
+            bot.save_env_var("ALLOWED_DISCORD_IDS", ",".join(parsed_ids))
+
+    bot.log.info("Saved Discord OAuth2 credentials (Client ID %s) to .env.", client_id)
+    return web.json_response(
+        {
+            "ok": True,
+            "message": "Discord OAuth2 saved! Click 'Continue with Discord' to authorize.",
         }
     )
 
 
 async def auth_login_handler(request: web.Request) -> web.StreamResponse:
     if not _oauth_configured():
-        return web.Response(
-            status=400,
-            text="Discord OAuth2 is not configured. Set DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET in .env.",
-        )
+        return web.HTTPFound("/?auth_error=oauth_not_configured")
+
     state = secrets.token_urlsafe(24)
     params = urllib.parse.urlencode(
         {
             "client_id": DISCORD_CLIENT_ID,
             "redirect_uri": _redirect_uri(request),
             "response_type": "code",
-            "scope": "identify",
+            "scope": "identify guilds",
+            "prompt": "consent",
             "state": state,
         }
     )
@@ -265,7 +390,7 @@ async def auth_login_handler(request: web.Request) -> web.StreamResponse:
 
 async def auth_callback_handler(request: web.Request) -> web.StreamResponse:
     if not _oauth_configured():
-        return web.Response(status=400, text="Discord OAuth2 is not configured.")
+        return web.HTTPFound("/?auth_error=oauth_not_configured")
 
     error = request.query.get("error")
     if error:
@@ -278,38 +403,37 @@ async def auth_callback_handler(request: web.Request) -> web.StreamResponse:
         return web.HTTPFound("/?auth_error=invalid_state")
 
     try:
-        async with aiohttp.ClientSession() as session:
-            # Exchange authorization code for access token
-            async with session.post(
-                f"{DISCORD_API}/oauth2/token",
-                data={
-                    "client_id": DISCORD_CLIENT_ID,
-                    "client_secret": DISCORD_CLIENT_SECRET,
-                    "grant_type": "authorization_code",
-                    "code": code,
-                    "redirect_uri": _redirect_uri(request),
-                },
-                headers={"Content-Type": "application/x-www-form-urlencoded"},
-                timeout=aiohttp.ClientTimeout(total=15),
-            ) as r:
-                if r.status != 200:
-                    bot.log.error("Discord OAuth token exchange failed: HTTP %d", r.status)
-                    return web.HTTPFound("/?auth_error=token_exchange_failed")
-                token_data = await r.json()
+        # Exchange authorization code for access token (with fast retry on flaky network edges)
+        status, token_data = await _discord_rest_json(
+            "POST",
+            f"{DISCORD_API}/oauth2/token",
+            data={
+                "client_id": DISCORD_CLIENT_ID,
+                "client_secret": DISCORD_CLIENT_SECRET,
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": _redirect_uri(request),
+            },
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+        )
+        if status != 200 or not isinstance(token_data, dict):
+            err_detail = str(token_data.get("error", "")) if isinstance(token_data, dict) else ""
+            bot.log.error("Discord OAuth token exchange failed: HTTP %d (%s)", status, err_detail)
+            code_param = "invalid_client" if err_detail == "invalid_client" else "token_exchange_failed"
+            return web.HTTPFound(f"/?auth_error={code_param}")
 
-            access_token = token_data.get("access_token")
-            if not access_token:
-                return web.HTTPFound("/?auth_error=no_access_token")
+        access_token = token_data.get("access_token")
+        if not access_token:
+            return web.HTTPFound("/?auth_error=no_access_token")
 
-            # Fetch authorized Discord user profile
-            async with session.get(
-                f"{DISCORD_API}/users/@me",
-                headers={"Authorization": f"Bearer {access_token}"},
-                timeout=aiohttp.ClientTimeout(total=15),
-            ) as r:
-                if r.status != 200:
-                    return web.HTTPFound("/?auth_error=profile_fetch_failed")
-                user_data = await r.json()
+        # Fetch authorized Discord user profile
+        ustatus, user_data = await _discord_rest_json(
+            "GET",
+            f"{DISCORD_API}/users/@me",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        if ustatus != 200 or not isinstance(user_data, dict):
+            return web.HTTPFound("/?auth_error=profile_fetch_failed")
     except Exception:
         bot.log.exception("Discord OAuth callback error")
         return web.HTTPFound("/?auth_error=oauth_exception")
@@ -334,19 +458,20 @@ async def auth_callback_handler(request: web.Request) -> web.StreamResponse:
         "id": uid,
         "username": user_data.get("global_name") or user_data.get("username") or "Discord User",
         "avatar_url": avatar_url,
-        "exp": int(time.time()) + SESSION_TTL_SECONDS,
+        "exp": int(time.time()) + SESSION_TOKEN_TTL,
     }
     resp = web.HTTPFound("/")
     resp.del_cookie("oauth_state")
-    resp.set_cookie(
-        SESSION_COOKIE,
-        _sign_session(session_payload),
-        max_age=SESSION_TTL_SECONDS,
-        httponly=True,
-        samesite="Lax",
-        secure=(request.headers.get("X-Forwarded-Proto", request.scheme) == "https"),
-    )
-    bot.log.info("Discord user '%s' (%s) logged in to Web Dashboard.", session_payload["username"], uid)
+    cookie_kwargs: dict = {
+        "httponly": True,
+        "samesite": "Lax",
+        "secure": (request.headers.get("X-Forwarded-Proto", request.scheme) == "https"),
+    }
+    if SESSION_PERSIST_DAYS > 0:
+        cookie_kwargs["max_age"] = SESSION_TOKEN_TTL
+    resp.set_cookie(SESSION_COOKIE, _sign_session(session_payload), **cookie_kwargs)
+
+    bot.log.info("Discord user '%s' (%s) authorized & logged in to Web Dashboard.", session_payload["username"], uid)
     # Automatically connect the bot upon login if a saved token is present and it isn't running yet
     if bot.TOKEN and _bot_state() in ("stopped", "error"):
         start_bot_background()
@@ -355,11 +480,98 @@ async def auth_callback_handler(request: web.Request) -> web.StreamResponse:
 
 async def auth_logout_handler(request: web.Request) -> web.StreamResponse:
     if request.method == "POST":
-        resp = web.json_response({"ok": True, "message": "Logged out."})
+        resp = web.json_response({"ok": True, "message": "Signed out."})
     else:
         resp = web.HTTPFound("/")
     resp.del_cookie(SESSION_COOKIE)
     return resp
+
+
+async def _discord_rest_json(
+    method: str,
+    url: str,
+    *,
+    headers: dict | None = None,
+    data: dict | None = None,
+    timeout_s: float = 6.0,
+    retries: int = 2,
+) -> tuple[int, dict | list | None]:
+    """Perform a Discord REST request with fast retry on stalled/dropped Cloudflare edges."""
+    last_exc: Exception | None = None
+    for attempt in range(retries + 1):
+        try:
+            async with bot.make_http_session() as session:
+                async with session.request(
+                    method,
+                    url,
+                    headers=headers,
+                    data=data,
+                    timeout=aiohttp.ClientTimeout(total=timeout_s, sock_connect=3.0),
+                ) as r:
+                    try:
+                        payload = await r.json()
+                    except Exception:
+                        payload = None
+                    return r.status, payload
+        except (asyncio.TimeoutError, aiohttp.ClientError) as exc:
+            last_exc = exc
+            if attempt < retries:
+                await asyncio.sleep(0.2)
+    raise last_exc or TimeoutError("Discord request timed out")
+
+
+# ---------- REST fallback for fetching Discord servers & channels ----------
+async def _fetch_guilds_and_channels_rest() -> list[dict]:
+    """Fetch guilds and text/announcement channels directly via Discord REST API if Gateway isn't ready yet."""
+    if not bot.TOKEN:
+        return []
+    headers = {"Authorization": f"Bot {bot.TOKEN}"}
+    guilds_out: list[dict] = []
+    status, raw_guilds = await _discord_rest_json("GET", f"{DISCORD_API}/users/@me/guilds", headers=headers)
+    if status != 200 or not isinstance(raw_guilds, list):
+        return []
+
+    for g in sorted(raw_guilds, key=lambda x: str(x.get("name", "")).lower()):
+        gid = str(g.get("id", ""))
+        if not gid:
+            continue
+        channels_out: list[dict] = []
+        try:
+            cstatus, raw_channels = await _discord_rest_json("GET", f"{DISCORD_API}/guilds/{gid}/channels", headers=headers)
+            if cstatus == 200 and isinstance(raw_channels, list):
+                categories = {
+                    str(c["id"]): (c.get("name", ""), int(c.get("position", 0)))
+                    for c in raw_channels
+                    if c.get("type") == 4
+                }
+                text_like = [c for c in raw_channels if c.get("type") in (0, 5)]
+                text_like.sort(
+                    key=lambda c: (
+                        categories.get(str(c.get("parent_id")), ("", -1))[1],
+                        int(c.get("position", 0)),
+                    )
+                )
+                for c in text_like:
+                    cat_name = categories.get(str(c.get("parent_id")), ("", -1))[0]
+                    channels_out.append(
+                        {
+                            "id": str(c["id"]),
+                            "name": c.get("name", str(c["id"])),
+                            "category": cat_name,
+                            "can_embed": True,
+                            "is_announcement": c.get("type") == 5,
+                        }
+                    )
+        except Exception:
+            pass
+        guilds_out.append(
+            {
+                "id": gid,
+                "name": g.get("name", f"Server {gid}"),
+                "channels": channels_out,
+            }
+        )
+    return guilds_out
 
 
 # ---------- API handlers ----------
@@ -401,9 +613,11 @@ async def status_handler(request: web.Request) -> web.Response:
             "bot_state": _bot_state(),
             "bot_user": str(bot.bot.user) if bot.bot.user else None,
             "bot_error": _bot_error,
+            "bot_invite_url": _bot_invite_url(),
+            "redirect_uri": _redirect_uri(request),
+            "guild_count": len(bot.bot.guilds) if bot.bot.is_ready() else 0,
             "has_token": bool(bot.TOKEN),
             "scheduler_running": bot.check_sales.is_running(),
-            "password_protected": bool(DASHBOARD_PASSWORD) or _oauth_configured(),
             "oauth_configured": _oauth_configured(),
             "config": {
                 "channel_id": str(bot.CHANNEL_ID) if bot.CHANNEL_ID else "",
@@ -414,6 +628,7 @@ async def status_handler(request: web.Request) -> web.Response:
                 "min_discount": bot.MIN_DISCOUNT,
                 "check_minutes": bot.CHECK_MINUTES,
                 "max_per_check": bot.MAX_PER_CHECK,
+                "expire_fallback_hours": bot.EXPIRE_FALLBACK_HOURS,
             },
             "active_sale": (
                 {
@@ -441,7 +656,7 @@ async def status_handler(request: web.Request) -> web.Response:
             "tracked_messages": len(bot.load_sent_records()),
             "seen_count": len(bot.load_seen() or set()),
             "watchlist": watched_list,
-            "logs": list(LOG_BUFFER)[-60:],
+            "logs": list(LOG_BUFFER)[-80:],
         }
     )
 
@@ -459,25 +674,26 @@ async def set_token_handler(request: web.Request) -> web.Response:
     if not raw_token:
         return web.json_response({"ok": False, "error": "Please enter a Discord bot token."}, status=400)
 
-    # Verify token with Discord before saving
+    # Verify token with Discord before saving (uses fast retry helper)
     try:
-        async with aiohttp.ClientSession() as session:
-            async with session.get(
-                f"{DISCORD_API}/users/@me",
-                headers={"Authorization": f"Bot {raw_token}"},
-                timeout=aiohttp.ClientTimeout(total=15),
-            ) as r:
-                if r.status == 401:
-                    return web.json_response(
-                        {"ok": False, "error": "Invalid Discord bot token (401 Unauthorized). Reset & copy a fresh token from Discord Developer Portal."},
-                        status=400,
-                    )
-                if r.status != 200:
-                    return web.json_response(
-                        {"ok": False, "error": f"Discord rejected token (HTTP {r.status})."},
-                        status=400,
-                    )
-                bot_info = await r.json()
+        status, bot_info = await _discord_rest_json(
+            "GET",
+            f"{DISCORD_API}/users/@me",
+            headers={"Authorization": f"Bot {raw_token}"},
+        )
+        if status == 401:
+            return web.json_response(
+                {
+                    "ok": False,
+                    "error": "Invalid Discord bot token (401 Unauthorized). Reset & copy a fresh token from Discord Developer Portal.",
+                },
+                status=400,
+            )
+        if status != 200 or not isinstance(bot_info, dict):
+            return web.json_response(
+                {"ok": False, "error": f"Discord rejected token (HTTP {status})."},
+                status=400,
+            )
     except Exception as exc:
         return web.json_response({"ok": False, "error": f"Could not reach Discord to verify token: {exc}"}, status=502)
 
@@ -492,46 +708,84 @@ async def set_token_handler(request: web.Request) -> web.Response:
     if not DISCORD_CLIENT_ID and str(bot_info.get("id", "")).isdigit():
         DISCORD_CLIENT_ID = str(bot_info["id"])
         bot.save_env_var("DISCORD_CLIENT_ID", DISCORD_CLIENT_ID)
+
     await restart_bot_with_token(raw_token)
     bot_name = bot_info.get("username", "Discord Bot")
     bot.log.info("Verified & saved new Discord bot token for '%s'. Reconnecting...", bot_name)
-    return web.json_response({"ok": True, "bot_name": bot_name, "message": f"Token verified! Connecting as {bot_name}..."})
+    return web.json_response(
+        {
+            "ok": True,
+            "bot_name": bot_name,
+            "bot_invite_url": _bot_invite_url(),
+            "message": f"Token verified & saved! Connecting as {bot_name}...",
+        }
+    )
 
 
 async def channels_handler(request: web.Request) -> web.Response:
-    """List Discord servers and text channels the connected bot can post to."""
-    if not bot.bot.is_ready():
+    """List Discord servers and text channels the connected bot can post to (with REST fallback)."""
+    if not bot.TOKEN:
         return web.json_response(
-            {"ok": False, "error": "Discord bot is not connected yet. Add/verify your bot token first.", "guilds": []},
+            {
+                "ok": False,
+                "error": "Add and verify your Discord bot token first.",
+                "guilds": [],
+                "bot_invite_url": _bot_invite_url(),
+            },
             status=400,
         )
 
-    guilds_out = []
-    for guild in sorted(bot.bot.guilds, key=lambda g: g.name.lower()):
-        me = guild.me
-        channels_out = []
-        for ch in guild.text_channels:
-            perms = ch.permissions_for(me) if me else None
-            if perms and not (perms.view_channel and perms.send_messages):
-                continue
-            channels_out.append(
+    guilds_out: list[dict] = []
+    source = "gateway"
+
+    if bot.bot.is_ready():
+        for guild in sorted(bot.bot.guilds, key=lambda g: g.name.lower()):
+            me = guild.me or (guild.get_member(bot.bot.user.id) if bot.bot.user else None)
+            channels_out = []
+            sorted_channels = sorted(
+                guild.text_channels,
+                key=lambda ch: (ch.category.position if ch.category else -1, ch.position),
+            )
+            for ch in sorted_channels:
+                perms = ch.permissions_for(me) if me else None
+                if perms and not (perms.view_channel and perms.send_messages):
+                    continue
+                channels_out.append(
+                    {
+                        "id": str(ch.id),
+                        "name": ch.name,
+                        "category": ch.category.name if ch.category else "",
+                        "can_embed": bool(perms.embed_links) if perms else True,
+                        "is_announcement": ch.type == discord.ChannelType.news,
+                    }
+                )
+            guilds_out.append(
                 {
-                    "id": str(ch.id),
-                    "name": ch.name,
-                    "category": ch.category.name if ch.category else "",
+                    "id": str(guild.id),
+                    "name": guild.name,
+                    "channels": channels_out,
                 }
             )
-        guilds_out.append(
-            {
-                "id": str(guild.id),
-                "name": guild.name,
-                "channels": channels_out,
-            }
-        )
+    else:
+        source = "rest"
+        try:
+            guilds_out = await _fetch_guilds_and_channels_rest()
+        except Exception as exc:
+            return web.json_response(
+                {
+                    "ok": False,
+                    "error": f"Bot is still connecting and REST fetch failed: {exc}",
+                    "guilds": [],
+                    "bot_invite_url": _bot_invite_url(),
+                },
+                status=502,
+            )
 
     return web.json_response(
         {
             "ok": True,
+            "source": source,
+            "bot_invite_url": _bot_invite_url(),
             "selected_channel_id": str(bot.CHANNEL_ID) if bot.CHANNEL_ID else "",
             "selected_channel_ids": [str(c) for c in bot.CHANNEL_IDS],
             "guilds": guilds_out,
@@ -539,11 +793,44 @@ async def channels_handler(request: web.Request) -> web.Response:
     )
 
 
+async def _resolve_channel_label(cid: int) -> tuple[bool, str, str | None]:
+    """Validate that a channel ID is an accessible text/announcement channel. Returns (ok, label, err)."""
+    if bot.bot.is_ready():
+        ch = bot.bot.get_channel(cid)
+        if ch is None:
+            try:
+                ch = await bot.bot.fetch_channel(cid)
+            except discord.HTTPException:
+                return False, "", f"Bot cannot access channel {cid}."
+        if not isinstance(ch, discord.TextChannel):
+            return False, "", f"Channel {cid} is not a text channel."
+        return True, f"{ch.guild.name} / #{ch.name}", None
+
+    # REST fallback when bot is still connecting
+    if not bot.TOKEN:
+        return False, "", "Bot token is not configured."
+    try:
+        async with bot.make_http_session() as session:
+            async with session.get(
+                f"{DISCORD_API}/channels/{cid}",
+                headers={"Authorization": f"Bot {bot.TOKEN}"},
+                timeout=aiohttp.ClientTimeout(total=10),
+            ) as r:
+                if r.status != 200:
+                    return False, "", f"Bot cannot access channel {cid} (HTTP {r.status})."
+                data = await r.json()
+                if data.get("type") not in (0, 5):
+                    return False, "", f"Channel {cid} is not a text channel."
+                return True, f"#{data.get('name', cid)}", None
+    except Exception as exc:
+        return False, "", f"Could not verify channel {cid}: {exc}"
+
+
 async def set_channel_handler(request: web.Request) -> web.Response:
     """Select one or multiple target Discord alert channels across servers and persist to .env."""
-    if not bot.bot.is_ready():
+    if not bot.TOKEN:
         return web.json_response(
-            {"ok": False, "error": "Discord bot must be connected first before selecting channels."},
+            {"ok": False, "error": "Add and verify your Discord bot token before selecting channels."},
             status=400,
         )
 
@@ -562,39 +849,89 @@ async def set_channel_handler(request: web.Request) -> web.Response:
 
     valid_ids: list[int] = []
     labels: list[str] = []
+    dropped_stale: list[str] = []
+
     for item in raw_list:
         s = str(item).strip()
+        if not s:
+            continue
         if not s.isdigit():
             return web.json_response({"ok": False, "error": f"Invalid channel ID: {s!r}"}, status=400)
         cid = int(s)
+        if cid in bot.PLACEHOLDER_CHANNEL_IDS:
+            dropped_stale.append(s)
+            continue
         if cid in valid_ids:
             continue
-        ch = bot.bot.get_channel(cid)
-        if ch is None:
-            try:
-                ch = await bot.bot.fetch_channel(cid)
-            except discord.HTTPException:
-                return web.json_response({"ok": False, "error": f"Bot cannot access channel {cid}."}, status=400)
-        if not isinstance(ch, discord.TextChannel):
-            return web.json_response({"ok": False, "error": f"Channel {cid} is not a text channel."}, status=400)
-        valid_ids.append(cid)
-        labels.append(f"{ch.guild.name} / #{ch.name}")
+        ok, label, err = await _resolve_channel_label(cid)
+        if ok:
+            valid_ids.append(cid)
+            labels.append(label)
+        else:
+            # If the user is saving multiple channels and an old/deleted ID was still in the list, drop the stale one
+            # instead of blocking the new valid channel from being saved.
+            if len(raw_list) > 1 and cid in bot.CHANNEL_IDS:
+                dropped_stale.append(s)
+                continue
+            return web.json_response({"ok": False, "error": err or f"Bot cannot access channel {cid}."}, status=400)
 
     bot.set_target_channels(valid_ids)
     bot.save_env_var("CHANNEL_IDS", ",".join(str(c) for c in valid_ids))
     bot.save_env_var("CHANNEL_ID", str(valid_ids[0]) if valid_ids else "")
     bot.log.info("Updated target Discord channels (%d): %s", len(valid_ids), ", ".join(labels) or "none")
+
+    msg = f"Saved {len(valid_ids)} channel(s): {', '.join(labels)}" if valid_ids else "Cleared all target channels."
+    if dropped_stale:
+        msg += f" (Cleaned up {len(dropped_stale)} inaccessible/placeholder channel ID(s).)"
     return web.json_response(
         {
             "ok": True,
             "channel_ids": [str(c) for c in valid_ids],
             "channel_labels": labels,
-            "message": (
-                f"Saved {len(valid_ids)} channel(s): {', '.join(labels)}"
-                if valid_ids
-                else "Cleared all target channels."
-            ),
+            "message": msg,
         }
+    )
+
+
+async def test_channel_handler(request: web.Request) -> web.Response:
+    """Send a quick test embed to all selected Discord channels to verify bot permissions."""
+    if not bot.bot.is_ready():
+        return web.json_response({"ok": False, "error": "Bot is not connected to Discord yet."}, status=400)
+    if not bot.CHANNEL_IDS:
+        return web.json_response({"ok": False, "error": "Select at least one Discord channel first."}, status=400)
+
+    sent_to: list[str] = []
+    failed: list[str] = []
+    embed = discord.Embed(
+        title="✅ Steam Sale Bot Connected!",
+        description=(
+            "This channel is ready to receive Steam deal alerts.\n"
+            f"Region: **{bot.COUNTRY}** · Min Discount: **{bot.MIN_DISCOUNT}%+** · "
+            f"Check interval: **every {bot.CHECK_MINUTES:g}m**"
+        ),
+        color=0x3ECF8E,
+    )
+    embed.set_footer(text="Steam Sale Alert — Connection Test")
+
+    for cid in list(bot.CHANNEL_IDS):
+        ch = await bot._resolve_channel(cid)
+        if ch is None:
+            failed.append(str(cid))
+            continue
+        msg = await bot.safe_send(ch, embeds=[embed])
+        if msg is not None:
+            sent_to.append(f"{getattr(getattr(ch, 'guild', None), 'name', 'Server')} / #{getattr(ch, 'name', cid)}")
+        else:
+            failed.append(f"#{getattr(ch, 'name', cid)} (check Send Messages & Embed Links perms)")
+
+    if sent_to:
+        note = f"Sent test alert to: {', '.join(sent_to)}"
+        if failed:
+            note += f" | Failed: {', '.join(failed)}"
+        return web.json_response({"ok": True, "message": note})
+    return web.json_response(
+        {"ok": False, "error": f"Could not post to selected channel(s): {', '.join(failed)}"},
+        status=400,
     )
 
 
@@ -675,7 +1012,7 @@ async def scheduler_toggle_handler(request: web.Request) -> web.Response:
     if not bot.bot.is_ready():
         return web.json_response({"ok": False, "error": "Bot is not online yet."}, status=400)
     if bot.check_sales.is_running():
-        bot.check_sales.cancel()
+        await _stop_scheduler_cleanly()
         bot.log.info("Paused automatic Steam sale checks from Web Dashboard.")
         return web.json_response({"ok": True, "scheduler_running": False, "message": "Auto-check paused."})
     bot.check_sales.start()
@@ -686,10 +1023,10 @@ async def scheduler_toggle_handler(request: web.Request) -> web.Response:
 async def check_now_handler(request: web.Request) -> web.Response:
     if not bot.bot.is_ready():
         return web.json_response({"ok": False, "error": "Bot is not connected to Discord yet."}, status=400)
-    if not bot.CHANNEL_ID:
+    if not bot.CHANNEL_IDS:
         return web.json_response({"ok": False, "error": "Please select a Discord channel first."}, status=400)
     bot.log.info("Manual check & post triggered from Web Dashboard.")
-    await bot.check_sales.coro()
+    await bot._run_check_sales_cycle()
     return web.json_response(
         {
             "ok": True,
@@ -722,7 +1059,7 @@ async def cleanup_handler(request: web.Request) -> web.Response:
 async def revert_handler(request: web.Request) -> web.Response:
     if not bot.bot.is_ready():
         return web.json_response({"ok": False, "error": "Bot is not connected to Discord yet."}, status=400)
-    if not bot.CHANNEL_ID:
+    if not bot.CHANNEL_IDS:
         return web.json_response({"ok": False, "error": "No Discord channel selected."}, status=400)
     bot.log.info("Revert all messages triggered from Web Dashboard.")
     deleted, failed = await bot.revert_all_messages(reset_seen=True)
@@ -757,24 +1094,24 @@ async def settings_handler(request: web.Request) -> web.Response:
             bot.CHECK_MINUTES = new_min
             bot.save_env_var("CHECK_INTERVAL_MINUTES", f"{new_min:g}")
             bot.check_sales.change_interval(minutes=new_min)
+        if "expire_fallback_hours" in body:
+            bot.EXPIRE_FALLBACK_HOURS = max(1, min(720, int(body["expire_fallback_hours"])))
+            bot.save_env_var("EXPIRE_FALLBACK_HOURS", str(bot.EXPIRE_FALLBACK_HOURS))
     except (ValueError, TypeError) as exc:
         return web.json_response({"ok": False, "error": f"Invalid setting value: {exc}"}, status=400)
 
     bot.log.info(
-        "Updated settings from Web Dashboard: country=%s, min=%d%%, max=%d, interval=%gm",
+        "Updated settings from Web Dashboard: country=%s, min=%d%%, max=%d, interval=%gm, expire_fallback=%dh",
         bot.COUNTRY,
         bot.MIN_DISCOUNT,
         bot.MAX_PER_CHECK,
         bot.CHECK_MINUTES,
+        bot.EXPIRE_FALLBACK_HOURS,
     )
     return web.json_response({"ok": True, "message": "Settings updated and saved to .env."})
 
 
 # ---------- app lifecycle ----------
-def _is_cloud_env() -> bool:
-    return any(os.getenv(k) for k in ("RENDER", "RAILWAY_ENVIRONMENT", "FLY_APP_NAME", "DYNO", "KOYEB_APP_NAME"))
-
-
 async def _open_browser_soon() -> None:
     await asyncio.sleep(0.8)
     webbrowser.open(f"http://localhost:{PORT}")
@@ -789,8 +1126,7 @@ async def on_startup(app: web.Application) -> None:
 
 async def on_cleanup(app: web.Application) -> None:
     global _bot_task
-    if bot.check_sales.is_running():
-        bot.check_sales.cancel()
+    await _stop_scheduler_cleanly()
     if not bot.bot.is_closed():
         await bot.bot.close()
     if _bot_task is not None and not _bot_task.done():
@@ -808,12 +1144,13 @@ def create_app() -> web.Application:
 
     # Discord OAuth2 routes
     app.router.add_get("/api/auth/me", auth_me_handler)
+    app.router.add_post("/api/auth/setup", auth_setup_handler)
     app.router.add_get("/auth/login", auth_login_handler)
     app.router.add_get("/auth/callback", auth_callback_handler)
     app.router.add_get("/auth/logout", auth_logout_handler)
     app.router.add_post("/auth/logout", auth_logout_handler)
 
-    # Dashboard & Bot Control API
+    # Dashboard & Bot Control API (all protected by mandatory Discord OAuth2)
     app.router.add_get("/api/status", status_handler)
     app.router.add_get("/api/deals", deals_handler)
     app.router.add_post("/api/bot/token", set_token_handler)
@@ -823,6 +1160,7 @@ def create_app() -> web.Application:
     app.router.add_post("/api/channels", set_channel_handler)
     app.router.add_post("/api/channel", set_channel_handler)
     app.router.add_post("/api/actions/check", check_now_handler)
+    app.router.add_post("/api/actions/test-channel", test_channel_handler)
     app.router.add_post("/api/actions/cleanup", cleanup_handler)
     app.router.add_post("/api/actions/revert", revert_handler)
     app.router.add_post("/api/settings", settings_handler)
@@ -832,14 +1170,30 @@ def create_app() -> web.Application:
     return app
 
 
+def _check_port_free(host: str, port: int) -> bool:
+    check_host = "127.0.0.1" if host in ("0.0.0.0", "") else host
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        try:
+            s.bind((check_host, port))
+            return True
+        except OSError:
+            return False
+
+
 def run_server() -> None:
+    if not _is_cloud_env():
+        bot.acquire_instance_lock()
+        if not _check_port_free(HOST, PORT):
+            sys.exit(
+                f"Port {PORT} is already in use on this computer.\n"
+                f"Close the other app using port {PORT}, or set PORT=8081 in .env (and add http://localhost:8081/auth/callback in Discord OAuth2)."
+            )
+
     print(f"Steam Sale Bot Web Dashboard running at http://localhost:{PORT}")
     if _oauth_configured():
-        print("Discord OAuth2 Login: ENABLED")
-    elif DASHBOARD_PASSWORD:
-        print("Dashboard Password Protection: ENABLED")
+        print("Discord OAuth2 Login: REQUIRED (enabled)")
     else:
-        print("Auth: OFF (set DISCORD_CLIENT_ID & DISCORD_CLIENT_SECRET in .env to enable Discord Login)")
+        print("Discord OAuth2 Login: REQUIRED (open http://localhost:%d to enter your Discord Client ID & Secret)" % PORT)
     web.run_app(create_app(), host=HOST, port=PORT, print=None)
 
 

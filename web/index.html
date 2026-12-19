@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="dark scroll-smooth">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -8,458 +8,496 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ["Inter", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "Roboto", "sans-serif"],
+            mono: ["JetBrains Mono", "ui-monospace", "Consolas", "monospace"],
+          },
+          colors: {
+            surface: {
+              DEFAULT: "#0a0a0a",
+              2: "#111111",
+              3: "#171717",
+            },
+            line: {
+              DEFAULT: "#1f1f1f",
+              strong: "#2e2e2e",
+            },
+            ink: {
+              DEFAULT: "#ededed",
+              muted: "#8a8a8a",
+              subtle: "#5c5c5c",
+            },
+            ok: "#3ecf8e",
+            warn: "#e5a50a",
+            danger: "#ff5c5c",
+            discord: {
+              DEFAULT: "#5865f2",
+              hover: "#4752c4",
+            },
+          },
+        },
+      },
+    };
+  </script>
   <style>
-    :root {
-      --bg: #000000;
-      --surface: #0a0a0a;
-      --surface-2: #111111;
-      --surface-3: #171717;
-      --border: #1f1f1f;
-      --border-strong: #2e2e2e;
-      --text: #ededed;
-      --muted: #8a8a8a;
-      --subtle: #5c5c5c;
-      --ok: #3ecf8e;
-      --warn: #e5a50a;
-      --danger: #ff5c5c;
-      --radius: 12px;
-      --radius-sm: 8px;
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
     html { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
-    body {
-      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      min-height: 100vh;
-      line-height: 1.5;
-      font-size: 14px;
+    ::selection { background: #ffffff; color: #000000; }
+
+    /* Minimal dark scrollbars */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #262626; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #3a3a3a; }
+
+    /* Custom native select chevron */
+    select.custom-select {
+      appearance: none;
+      -webkit-appearance: none;
+      padding-right: 2rem;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238a8a8a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 0.75rem center;
     }
+
+    /* High-FPS rendering for large deal lists */
+    .deal-card-perf {
+      content-visibility: auto;
+      contain-intrinsic-size: 240px;
+    }
+
+    /* Section scroll offset for sticky top bar */
+    .scroll-section {
+      scroll-margin-top: 4.75rem;
+    }
+
+    /* Active nav link styling */
+    .nav-link.active {
+      background-color: #141414;
+      color: #ffffff;
+      border-color: #262626;
+    }
+
+    /* Inline code styling */
     code {
       font-family: "JetBrains Mono", ui-monospace, Consolas, monospace;
-      font-size: 0.85em; padding: 1px 6px; border-radius: 5px;
-      background: var(--surface-3); border: 1px solid var(--border); color: var(--text);
+      font-size: 0.8em;
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: #171717;
+      border: 1px solid #262626;
+      color: #ededed;
+      word-break: break-all;
     }
-    a { color: inherit; }
-    ::selection { background: #ffffff; color: #000000; }
-    ::-webkit-scrollbar { width: 8px; height: 8px; }
-    ::-webkit-scrollbar-track { background: transparent; }
-    ::-webkit-scrollbar-thumb { background: #262626; border-radius: 8px; }
-    ::-webkit-scrollbar-thumb:hover { background: #333333; }
-
-    .container { max-width: 1140px; margin: 0 auto; padding: 32px 24px 80px; }
-
-    /* ---------- Login ---------- */
-    .login-gate { display: none; min-height: 100vh; align-items: center; justify-content: center; padding: 24px; }
-    .login-card {
-      max-width: 380px; width: 100%; text-align: center;
-      background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
-      padding: 40px 32px;
-    }
-    .login-card .logo { margin: 0 auto 20px; }
-    .login-card h1 { font-size: 1.25rem; font-weight: 600; letter-spacing: -0.02em; margin-bottom: 8px; }
-    .login-card p { color: var(--muted); font-size: 0.875rem; margin-bottom: 28px; }
-    .btn-discord {
-      display: inline-flex; align-items: center; justify-content: center; gap: 10px;
-      width: 100%; padding: 11px 18px; border-radius: var(--radius-sm); border: 1px solid #ffffff;
-      background: #ffffff; color: #000000; font-weight: 600; font-size: 0.875rem;
-      text-decoration: none; cursor: pointer; transition: opacity 0.15s ease;
-    }
-    .btn-discord:hover { opacity: 0.88; }
-    .auth-err {
-      margin-bottom: 16px; padding: 10px 12px; border-radius: var(--radius-sm); font-size: 0.8rem; text-align: left;
-      background: rgba(255, 92, 92, 0.08); border: 1px solid rgba(255, 92, 92, 0.3); color: var(--danger);
-    }
-
-    /* ---------- Header ---------- */
-    header {
-      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-      gap: 16px; margin-bottom: 32px; padding-bottom: 24px; border-bottom: 1px solid var(--border);
-    }
-    .brand { display: flex; align-items: center; gap: 14px; }
-    .logo {
-      width: 36px; height: 36px; border-radius: 10px;
-      background: #ffffff; color: #000000;
-      display: grid; place-items: center;
-    }
-    .logo svg { width: 18px; height: 18px; }
-    .brand h1 { font-size: 1rem; font-weight: 600; letter-spacing: -0.01em; }
-    .brand p { font-size: 0.8rem; color: var(--muted); }
-    .header-right { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-    .pill {
-      display: inline-flex; align-items: center; gap: 8px;
-      padding: 5px 12px; border-radius: 999px; font-size: 0.78rem; font-weight: 500;
-      background: var(--surface); border: 1px solid var(--border); color: var(--text);
-    }
-    .user-pill img { width: 20px; height: 20px; border-radius: 50%; }
-    .user-pill a { color: var(--muted); text-decoration: none; margin-left: 4px; font-size: 0.75rem; }
-    .user-pill a:hover { color: var(--text); }
-    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--subtle); }
-    .dot.online { background: var(--ok); box-shadow: 0 0 0 3px rgba(62, 207, 142, 0.15); }
-    .dot.connecting { background: var(--warn); }
-    .dot.error, .dot.stopped, .dot.no_token { background: var(--danger); }
-
-    .banner-warn {
-      display: none; margin-bottom: 24px; padding: 12px 16px; border-radius: var(--radius);
-      background: var(--surface); border: 1px solid var(--border); border-left: 2px solid var(--warn);
-      color: var(--muted); font-size: 0.82rem; line-height: 1.7;
-    }
-    .banner-warn strong { color: var(--text); font-weight: 600; }
-
-    /* ---------- Cards / layout ---------- */
-    .card {
-      background: var(--surface); border: 1px solid var(--border);
-      border-radius: var(--radius); padding: 20px;
-    }
-    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
-    @media (max-width: 860px) { .two-col { grid-template-columns: 1fr; } }
-    .mb { margin-bottom: 16px; }
-
-    .section-head {
-      display: flex; align-items: center; justify-content: space-between;
-      gap: 10px; margin-bottom: 16px; min-height: 28px;
-    }
-    .section-head h2 { font-size: 0.875rem; font-weight: 600; color: var(--text); letter-spacing: -0.005em; }
-    .section-head h2 .step { color: var(--subtle); font-weight: 500; margin-right: 6px; font-variant-numeric: tabular-nums; }
-    .meta { font-size: 0.78rem; color: var(--muted); }
-
-    /* Stats */
-    .grid-stats {
-      display: grid; grid-template-columns: repeat(4, 1fr);
-      gap: 0; margin-bottom: 16px;
-      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden;
-    }
-    .grid-stats .stat { padding: 20px; border-right: 1px solid var(--border); min-width: 0; }
-    .grid-stats .stat:last-child { border-right: none; }
-    @media (max-width: 860px) {
-      .grid-stats { grid-template-columns: 1fr 1fr; }
-      .grid-stats .stat:nth-child(2) { border-right: none; }
-      .grid-stats .stat:nth-child(-n+2) { border-bottom: 1px solid var(--border); }
-    }
-    .stat-label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--subtle); font-weight: 500; }
-    .stat-value {
-      font-size: 1.4rem; font-weight: 600; margin-top: 8px; color: var(--text); letter-spacing: -0.02em;
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    }
-    .stat-value.sm { font-size: 1.05rem; padding: 4px 0 3px; }
-    .stat-sub { font-size: 0.78rem; color: var(--muted); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-    /* Buttons */
-    .actions-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
-    button {
-      font-family: inherit; cursor: pointer;
-      border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
-      padding: 8px 14px; font-size: 0.82rem; font-weight: 500;
-      color: var(--text); background: var(--surface-2);
-      transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease, transform 0.08s ease;
-    }
-    button:hover:not(:disabled) { background: var(--surface-3); border-color: #444444; }
-    button:active:not(:disabled) { transform: scale(0.98); }
-    button:disabled { opacity: 0.4; cursor: not-allowed; }
-    button.primary, button.discord { background: #ffffff; border-color: #ffffff; color: #000000; }
-    button.primary:hover:not(:disabled), button.discord:hover:not(:disabled) { background: #e2e2e2; border-color: #e2e2e2; }
-    button.danger { background: transparent; border-color: rgba(255, 92, 92, 0.35); color: var(--danger); }
-    button.danger:hover:not(:disabled) { background: rgba(255, 92, 92, 0.08); border-color: rgba(255, 92, 92, 0.6); }
-    button.ghost { background: transparent; border-color: var(--border); color: var(--muted); padding: 5px 10px; font-size: 0.75rem; }
-    button.ghost:hover:not(:disabled) { color: var(--text); background: var(--surface-2); border-color: var(--border-strong); }
-
-    /* Forms */
-    .form-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
-    @media (max-width: 520px) { .form-grid { grid-template-columns: 1fr; } }
-    .field label { display: block; font-size: 0.75rem; color: var(--muted); margin-bottom: 6px; font-weight: 500; }
-    .field input, .field select, .deals-controls input {
-      width: 100%; padding: 9px 12px; border-radius: var(--radius-sm);
-      background: var(--bg); border: 1px solid var(--border); color: var(--text);
-      font-family: inherit; font-size: 0.85rem;
-      transition: border-color 0.15s ease, box-shadow 0.15s ease;
-    }
-    .field input::placeholder, .deals-controls input::placeholder { color: var(--subtle); }
-    .field input:focus, .field select:focus, .deals-controls input:focus {
-      outline: none; border-color: #555555; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.06);
-    }
-    .field select { appearance: none; -webkit-appearance: none; padding-right: 32px;
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238a8a8a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-      background-repeat: no-repeat; background-position: right 12px center;
-    }
-    .field select option { background: #0a0a0a; }
-    .field select:disabled { opacity: 0.45; cursor: not-allowed; }
-    .form-foot { margin-top: 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .hint { font-size: 0.75rem; color: var(--subtle); }
-
-    .saved-box {
-      display: none; padding: 12px 14px; border-radius: var(--radius-sm);
-      background: var(--bg); border: 1px solid var(--border); margin-bottom: 12px; font-size: 0.82rem; color: var(--muted);
-    }
-    .saved-box strong { color: var(--text); font-weight: 600; }
-    .saved-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .saved-row .dot { display: inline-block; margin-right: 8px; vertical-align: middle; }
-
-    .chip-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
-    .chip {
-      display: inline-flex; align-items: center; gap: 4px;
-      padding: 4px 6px 4px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 500;
-      background: var(--surface-2); border: 1px solid var(--border-strong); color: var(--text);
-    }
-    .chip button {
-      padding: 0 5px; border: none; background: transparent; color: var(--subtle);
-      font-size: 0.95rem; line-height: 1; border-radius: 50%;
-    }
-    .chip button:hover:not(:disabled) { background: transparent; color: var(--danger); }
-
-    /* Logs */
-    .logs {
-      background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm);
-      padding: 12px 14px; height: 232px; overflow-y: auto;
-      font-family: "JetBrains Mono", ui-monospace, Consolas, monospace;
-      font-size: 0.74rem; color: #bdbdbd; line-height: 1.65;
-    }
-    .log-line { word-break: break-word; }
-    .log-time { color: var(--subtle); margin-right: 8px; }
-    .log-ERROR { color: var(--danger); }
-    .log-WARNING { color: var(--warn); }
-
-    /* Watchlist */
-    .watchlist-list { list-style: none; display: flex; flex-direction: column; max-height: 240px; overflow-y: auto; }
-    .watchlist-item {
-      display: flex; justify-content: space-between; align-items: center;
-      padding: 10px 2px; border-bottom: 1px solid var(--border); font-size: 0.85rem;
-    }
-    .watchlist-item:last-child { border-bottom: none; }
-    .watchlist-item a { color: var(--text); text-decoration: none; font-weight: 500; }
-    .watchlist-item a:hover { text-decoration: underline; text-underline-offset: 3px; }
-    .empty { color: var(--subtle); font-size: 0.82rem; }
-
-    /* Deals */
-    .deals-controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 16px; }
-    .deals-controls input { flex: 1; min-width: 220px; width: auto; }
-    .deals-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
-    .deal-card {
-      background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
-      overflow: hidden; display: flex; flex-direction: column; text-decoration: none; color: inherit;
-      transition: border-color 0.15s ease, transform 0.15s ease;
-    }
-    .deal-card:hover { border-color: #3a3a3a; transform: translateY(-2px); }
-    .deal-img {
-      width: 100%; aspect-ratio: 460 / 215; object-fit: cover; background: var(--surface-2); display: block;
-      filter: saturate(0.85); transition: filter 0.2s ease;
-    }
-    .deal-card:hover .deal-img { filter: saturate(1); }
-    .deal-body { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 4px; flex: 1; }
-    .deal-tag { font-size: 0.68rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }
-    .deal-title { font-size: 0.86rem; font-weight: 500; line-height: 1.35; }
-    .deal-price-row { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 10px; }
-    .discount-badge {
-      background: #ffffff; color: #000000;
-      font-weight: 700; font-size: 0.72rem; padding: 2px 7px; border-radius: 5px; font-variant-numeric: tabular-nums;
-    }
-    .price-orig { color: var(--subtle); text-decoration: line-through; font-size: 0.76rem; }
-    .price-final { color: var(--text); font-weight: 600; font-size: 0.86rem; margin-left: auto; }
-    .deal-dur { font-size: 0.72rem; color: var(--subtle); }
-
-    /* Toast */
-    .toast {
-      position: fixed; bottom: 24px; right: 24px; z-index: 999; max-width: 380px;
-      padding: 12px 16px; border-radius: 10px; font-size: 0.82rem; font-weight: 500;
-      background: #ffffff; color: #000000;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
-      opacity: 0; transform: translateY(8px); pointer-events: none;
-      transition: opacity 0.2s ease, transform 0.2s ease;
-    }
-    .toast.show { opacity: 1; transform: translateY(0); }
   </style>
 </head>
-<body>
-  <!-- Discord OAuth2 Login Gate (shown when DISCORD_CLIENT_ID & SECRET are configured and user isn't logged in) -->
-  <div id="loginGate" class="login-gate">
-    <div class="login-card">
-      <div class="logo">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><circle cx="7" cy="7" r="1.5" fill="currentColor"/></svg>
+<body class="bg-black text-ink font-sans text-sm antialiased min-h-screen">
+
+  <!-- Mandatory Discord OAuth2 Login & Authorization Gate -->
+  <div id="loginGate" class="hidden min-h-screen items-center justify-center p-6 bg-black">
+    <div class="w-full max-w-[440px] bg-surface border border-line rounded-2xl p-8 text-center">
+      <div class="w-10 h-10 rounded-xl bg-white text-black grid place-items-center mx-auto mb-5">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><circle cx="7" cy="7" r="1.5" fill="currentColor"/></svg>
       </div>
-      <h1>Steam Sale Bot</h1>
-      <p>Sign in with an authorized Discord account to manage your bot and deal alerts.</p>
-      <div id="loginErrBox" class="auth-err" style="display:none;"></div>
-      <a class="btn-discord" href="/auth/login">Continue with Discord</a>
+      <h1 class="text-xl font-semibold tracking-tight text-white mb-2">Steam Sale Bot</h1>
+      <p id="loginSubtitle" class="text-sm text-ink-muted mb-6">Sign in and authorize with Discord before accessing your bot dashboard.</p>
+
+      <div id="loginErrBox" class="hidden mb-4 p-3 rounded-lg text-xs text-left bg-danger/10 border border-danger/30 text-danger leading-relaxed"></div>
+
+      <!-- Mode A: Ready to Authorize with Discord -->
+      <div id="oauthLoginPanel" class="hidden">
+        <a href="/auth/login" class="inline-flex items-center justify-center gap-2.5 w-full py-3 px-4 rounded-lg bg-discord hover:bg-discord-hover active:scale-[0.99] text-white font-semibold text-sm transition-colors">
+          <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg>
+          Authorize &amp; Continue with Discord
+        </a>
+        <div id="oauthReconfigWrap" class="hidden mt-3">
+          <button type="button" onclick="showOAuthSetupForm(true)" class="text-xs text-ink-muted hover:text-white underline underline-offset-4 transition-colors">
+            Update Discord OAuth2 Client Secret
+          </button>
+        </div>
+      </div>
+
+      <!-- Mode B: First-Time Discord OAuth2 Setup -->
+      <div id="oauthSetupPanel" class="hidden text-left">
+        <div class="bg-black border border-line rounded-lg p-3.5 mb-4 text-xs text-ink-muted leading-relaxed">
+          <ol class="list-decimal pl-4 space-y-1.5">
+            <li>Open <a href="https://discord.com/developers/applications" target="_blank" rel="noopener" class="text-indigo-300 underline underline-offset-2 hover:text-indigo-200">Discord Developer Portal</a> → your app → <strong class="text-ink">OAuth2</strong>.</li>
+            <li>Under <strong class="text-ink">Redirects</strong>, add this exact URL:
+              <div class="flex items-center gap-1.5 mt-1.5">
+                <code id="setupRedirectUri" class="flex-1 text-[11px] py-1 px-2">http://localhost:8080/auth/callback</code>
+                <button type="button" onclick="copyRedirectUri()" class="px-2.5 py-1 rounded-md border border-line hover:border-line-strong text-[11px] text-ink-muted hover:text-white transition-colors shrink-0">Copy</button>
+              </div>
+            </li>
+            <li>Paste your <strong class="text-ink">Client ID</strong> &amp; <strong class="text-ink">Client Secret</strong> below (saved to <code>.env</code>).</li>
+          </ol>
+        </div>
+        <form id="oauthSetupForm" onsubmit="saveOAuthSetup(event)" class="space-y-3">
+          <div>
+            <label for="setupClientId" class="block text-xs font-medium text-ink-muted mb-1.5">Discord Client ID (Application ID)</label>
+            <input id="setupClientId" type="text" required autocomplete="off" placeholder="e.g. 1234567890123456789"
+              class="w-full px-3 py-2 rounded-lg bg-black border border-line text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:border-[#555] transition-colors" />
+          </div>
+          <div>
+            <label for="setupClientSecret" class="block text-xs font-medium text-ink-muted mb-1.5">Discord OAuth2 Client Secret</label>
+            <input id="setupClientSecret" type="password" required autocomplete="off" placeholder="Paste OAuth2 Client Secret…"
+              class="w-full px-3 py-2 rounded-lg bg-black border border-line text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:border-[#555] transition-colors" />
+          </div>
+          <div class="flex items-center gap-2 pt-1">
+            <button type="button" id="btnCancelOAuthSetup" onclick="showOAuthSetupForm(false)" class="hidden px-3 py-2 rounded-lg border border-line text-xs text-ink-muted hover:text-white hover:bg-surface-2 transition-colors">Back</button>
+            <button type="submit" id="btnSaveOAuth" class="flex-1 py-2.5 px-4 rounded-lg bg-white hover:bg-neutral-200 text-black font-semibold text-sm transition-colors disabled:opacity-40">Save &amp; Enable Discord Login</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="mt-5 pt-4 border-t border-line">
+        <button type="button" onclick="openHelpModal()" class="text-xs text-ink-muted hover:text-white underline underline-offset-4 transition-colors">
+          Need help creating a Discord bot? Open Setup Guide
+        </button>
+      </div>
     </div>
   </div>
 
-  <!-- Main Dashboard -->
-  <div id="appShell" class="container" style="display:none;">
-    <header>
-      <div class="brand">
-        <div class="logo">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><circle cx="7" cy="7" r="1.5" fill="currentColor"/></svg>
-        </div>
-        <div>
-          <h1>Steam Sale Bot</h1>
-          <p id="botSubtitle">Connecting to dashboard...</p>
-        </div>
+  <!-- Main Authenticated App Shell -->
+  <div id="appShell" class="hidden min-h-screen flex-col">
+
+    <!-- Sticky Top Bar -->
+    <header class="sticky top-0 z-40 h-14 bg-black/90 backdrop-blur-md border-b border-line px-4 lg:px-6 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <!-- Mobile Sidebar Trigger -->
+        <button type="button" onclick="toggleMobileNav(true)" aria-label="Open navigation menu"
+          class="lg:hidden p-1.5 -ml-1 rounded-lg border border-line text-ink-muted hover:text-white hover:bg-surface-2 transition-colors">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+        <a href="#section-overview" class="flex items-center gap-2.5 min-w-0">
+          <div class="w-8 h-8 rounded-lg bg-white text-black grid place-items-center shrink-0">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><circle cx="7" cy="7" r="1.5" fill="currentColor"/></svg>
+          </div>
+          <div class="min-w-0">
+            <div class="text-sm font-semibold tracking-tight text-white truncate leading-tight">Steam Sale Bot</div>
+            <div id="botSubtitle" class="text-[11px] text-ink-muted truncate leading-tight">Connecting to dashboard...</div>
+          </div>
+        </a>
       </div>
-      <div class="header-right">
-        <span class="pill"><span id="statusDot" class="dot"></span><span id="statusText">Loading...</span></span>
-        <span class="pill" id="schedPill">Auto-check —</span>
-        <span class="pill user-pill" id="userPill" style="display:none;">
-          <img id="userAvatar" src="" alt="" />
-          <span id="userName"></span>
-          <a href="/auth/logout">Sign out</a>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <span class="inline-flex items-center gap-2 px-2.5 py-1 rounded-full text-xs font-medium bg-surface border border-line text-ink">
+          <span id="statusDot" class="w-2 h-2 rounded-full bg-ink-subtle shrink-0"></span>
+          <span id="statusText" class="max-w-[140px] sm:max-w-none truncate">Loading...</span>
+        </span>
+        <span id="schedPill" class="hidden sm:inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-surface border border-line text-ink-muted">Auto-check —</span>
+        <button type="button" onclick="openHelpModal()" class="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-surface border border-line text-ink-muted hover:text-white hover:border-line-strong transition-colors">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          Setup Guide
+        </button>
+        <span id="userPill" class="hidden items-center gap-2 pl-1.5 pr-2.5 py-1 rounded-full text-xs font-medium bg-surface border border-line text-ink">
+          <img id="userAvatar" src="" alt="" class="w-5 h-5 rounded-full bg-surface-3" />
+          <span id="userName" class="hidden sm:inline max-w-[100px] truncate"></span>
+          <a href="/auth/logout" class="text-ink-muted hover:text-white text-[11px] pl-1 border-l border-line transition-colors">Sign out</a>
         </span>
       </div>
     </header>
 
-    <div id="oauthHintBanner" class="banner-warn">
-      <strong>Discord login not configured.</strong> To require authorization, add
-      <code>DISCORD_CLIENT_ID</code>, <code>DISCORD_CLIENT_SECRET</code>, and optionally <code>ALLOWED_DISCORD_IDS</code> to <code>.env</code>,
-      then add the redirect URI <code id="redirectUriHint">http://localhost:8080/auth/callback</code> in the Discord Developer Portal (OAuth2).
-    </div>
+    <!-- Mobile Nav Backdrop -->
+    <div id="mobileNavBackdrop" onclick="toggleMobileNav(false)" class="fixed inset-0 z-40 bg-black/75 backdrop-blur-sm hidden lg:hidden"></div>
 
-    <!-- Discord Bot Token & Channel Setup -->
-    <div class="two-col">
-      <div class="card">
-        <div class="section-head">
-          <h2><span class="step">01</span>Bot Token</h2>
-          <span id="tokenStateBadge" class="meta">—</span>
+    <!-- Body Shell: Left Nav Bar + Main Content -->
+    <div class="flex flex-1 min-h-[calc(100vh-3.5rem)]">
+
+      <!-- Left Navigation Sidebar (sticky on desktop, slide-over on mobile) -->
+      <aside id="sideNav" class="fixed lg:sticky top-0 lg:top-14 left-0 z-50 lg:z-30 h-screen lg:h-[calc(100vh-3.5rem)] w-64 shrink-0 bg-black border-r border-line flex flex-col -translate-x-full lg:translate-x-0 transition-transform duration-200 ease-out">
+        <!-- Mobile Drawer Header -->
+        <div class="lg:hidden h-14 px-4 border-b border-line flex items-center justify-between">
+          <span class="text-sm font-semibold text-white">Navigation</span>
+          <button type="button" onclick="toggleMobileNav(false)" aria-label="Close menu" class="p-1.5 rounded-lg border border-line text-ink-muted hover:text-white">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
         </div>
-        <div id="tokenSavedBox" class="saved-box">
-          <div class="saved-row">
-            <span id="tokenSavedText">Bot token saved in <code>.env</code> and connected.</span>
-            <button type="button" class="ghost" onclick="toggleTokenForm()">Change</button>
+
+        <!-- Primary Navigation Links -->
+        <nav aria-label="Dashboard sections" class="p-3 space-y-1 shrink-0">
+          <a href="#section-overview" onclick="onNavClick()" data-nav="section-overview"
+            class="nav-link active flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium text-ink-muted hover:text-white hover:bg-surface border border-transparent transition-colors">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>
+            Overview
+          </a>
+          <a href="#section-setup" onclick="onNavClick()" data-nav="section-setup"
+            class="nav-link flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium text-ink-muted hover:text-white hover:bg-surface border border-transparent transition-colors">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
+            Bot &amp; Channels
+          </a>
+          <a href="#section-activity" onclick="onNavClick()" data-nav="section-activity"
+            class="nav-link flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium text-ink-muted hover:text-white hover:bg-surface border border-transparent transition-colors">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+            Activity &amp; Settings
+          </a>
+          <a href="#section-watchlist" onclick="onNavClick()" data-nav="section-watchlist"
+            class="nav-link flex items-center justify-between px-3 py-2 rounded-lg text-[13px] font-medium text-ink-muted hover:text-white hover:bg-surface border border-transparent transition-colors">
+            <span class="flex items-center gap-2.5">
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+              Watchlist
+            </span>
+            <span id="navWatchCount" class="text-[11px] font-mono text-ink-subtle">0</span>
+          </a>
+          <a href="#section-deals" onclick="onNavClick()" data-nav="section-deals"
+            class="nav-link flex items-center justify-between px-3 py-2 rounded-lg text-[13px] font-medium text-ink-muted hover:text-white hover:bg-surface border border-transparent transition-colors">
+            <span class="flex items-center gap-2.5">
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><circle cx="7" cy="7" r="1.2" fill="currentColor"/></svg>
+              Live Sales
+            </span>
+            <span id="navDealsCount" class="text-[11px] font-mono text-ink-subtle">—</span>
+          </a>
+          <a href="#section-help" onclick="onNavClick()" data-nav="section-help"
+            class="nav-link flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium text-ink-muted hover:text-white hover:bg-surface border border-transparent transition-colors">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            Setup Guide
+          </a>
+        </nav>
+
+        <!-- Scrollable Current Sales Menu List -->
+        <div class="flex-1 min-h-0 flex flex-col border-t border-line">
+          <div class="px-4 py-2.5 flex items-center justify-between shrink-0">
+            <span class="text-[11px] font-medium uppercase tracking-wider text-ink-subtle">Current Sales</span>
+            <a href="#section-deals" onclick="onNavClick()" class="text-[11px] text-ink-muted hover:text-white transition-colors">View all →</a>
+          </div>
+          <div id="menuSalesList" class="flex-1 overflow-y-auto px-2 pb-3 space-y-1">
+            <div class="px-2 py-3 text-xs text-ink-subtle">Loading live sales…</div>
           </div>
         </div>
-        <form id="tokenForm" onsubmit="saveBotToken(event)">
-          <div class="field">
-            <label for="botTokenInput">Discord bot token</label>
-            <input id="botTokenInput" type="password" placeholder="Paste token…" autocomplete="off" />
-          </div>
-          <div class="form-foot">
-            <span class="hint">Verified with Discord, saved to <code>.env</code>.</span>
-            <button type="submit" class="discord" id="btnSaveToken">Verify &amp; Connect</button>
-          </div>
-        </form>
-      </div>
+      </aside>
 
-      <div class="card">
-        <div class="section-head">
-          <h2><span class="step">02</span>Channels</h2>
-          <button type="button" class="ghost" id="btnReloadChannels" onclick="loadChannels()">Reload</button>
-        </div>
-        <div class="form-grid">
-          <div class="field">
-            <label for="serverSelect">Server</label>
-            <select id="serverSelect" onchange="onServerChange()" disabled>
-              <option value="">Connect bot first...</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="channelSelect">Text channel</label>
-            <select id="channelSelect" disabled>
-              <option value="">Select a server first...</option>
-            </select>
-          </div>
-        </div>
-        <div class="form-foot">
-          <span id="channelHint" class="hint">Bot must be online to select channels.</span>
-          <button type="button" class="primary" id="btnAddChannel" onclick="addSelectedChannel()" disabled>Add channel</button>
-        </div>
-        <div id="selectedChannelsBox" class="chip-list"></div>
-      </div>
-    </div>
+      <!-- Main Scrollable Content -->
+      <main class="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 py-6 pb-20 max-w-[1160px] mx-auto w-full space-y-6">
 
-    <div class="grid-stats">
-      <div class="stat">
-        <div class="stat-label">Fetched</div>
-        <div class="stat-value" id="statFetched">—</div>
-        <div class="stat-sub" id="statFetchedSub">Waiting for fetch...</div>
-      </div>
-      <div class="stat">
-        <div class="stat-label">Seasonal Sale</div>
-        <div class="stat-value sm" id="statSale">—</div>
-        <div class="stat-sub" id="statSaleSub">—</div>
-      </div>
-      <div class="stat">
-        <div class="stat-label">Tracked Messages</div>
-        <div class="stat-value" id="statMsgs">0</div>
-        <div class="stat-sub" id="statSeen">0 seen keys cached</div>
-      </div>
-      <div class="stat">
-        <div class="stat-label">Watchlist</div>
-        <div class="stat-value" id="statWatch">0 watched</div>
-        <div class="stat-sub" id="statChannel">Channel: Not selected</div>
-      </div>
-    </div>
-
-    <div class="actions-bar">
-      <button class="primary" id="btnCheck" onclick="runAction('/api/actions/check', this)">Check &amp; post now</button>
-      <button id="btnToggleSched" onclick="runAction('/api/bot/toggle-scheduler', this)">Pause auto-check</button>
-      <button id="btnStartBot" onclick="runAction('/api/bot/start', this)" style="display:none;">Start bot</button>
-      <button id="btnCleanup" onclick="runAction('/api/actions/cleanup', this)">Clean up expired</button>
-      <button class="danger" id="btnRevert" onclick="confirmRevert(this)">Revert all messages</button>
-    </div>
-
-    <div class="two-col">
-      <div class="card">
-        <div class="section-head">
-          <h2>Activity</h2>
-          <button class="ghost" onclick="loadStatus()">Refresh</button>
-        </div>
-        <div class="logs" id="logBox">Loading logs...</div>
-      </div>
-
-      <div class="card">
-        <div class="section-head">
-          <h2>Settings</h2>
-        </div>
-        <form id="settingsForm" onsubmit="saveSettings(event)">
-          <div class="form-grid">
-            <div class="field">
-              <label for="cfgCountry">Steam region</label>
-              <input id="cfgCountry" maxlength="2" placeholder="PH" />
+        <!-- Section 1: Overview (Stats + Primary Actions) -->
+        <section id="section-overview" class="scroll-section space-y-4">
+          <div class="grid grid-cols-2 lg:grid-cols-4 bg-surface border border-line rounded-xl overflow-hidden divide-y lg:divide-y-0 divide-x divide-line">
+            <div class="p-4 sm:p-5 min-w-0">
+              <div class="text-[11px] uppercase tracking-wider text-ink-subtle font-medium">Fetched</div>
+              <div id="statFetched" class="text-2xl font-semibold tracking-tight text-white mt-1.5 truncate">—</div>
+              <div id="statFetchedSub" class="text-xs text-ink-muted mt-1 truncate">Waiting for fetch...</div>
             </div>
-            <div class="field">
-              <label for="cfgMin">Min discount (%)</label>
-              <input id="cfgMin" type="number" min="1" max="99" />
+            <div class="p-4 sm:p-5 min-w-0">
+              <div class="text-[11px] uppercase tracking-wider text-ink-subtle font-medium">Seasonal Sale</div>
+              <div id="statSale" class="text-base font-semibold tracking-tight text-white mt-2.5 truncate">—</div>
+              <div id="statSaleSub" class="text-xs text-ink-muted mt-1 truncate">—</div>
             </div>
-            <div class="field">
-              <label for="cfgMax">Max deals per check</label>
-              <input id="cfgMax" type="number" min="1" max="200" />
+            <div class="p-4 sm:p-5 min-w-0">
+              <div class="text-[11px] uppercase tracking-wider text-ink-subtle font-medium">Tracked Messages</div>
+              <div id="statMsgs" class="text-2xl font-semibold tracking-tight text-white mt-1.5 truncate">0</div>
+              <div id="statSeen" class="text-xs text-ink-muted mt-1 truncate">0 seen keys cached</div>
             </div>
-            <div class="field">
-              <label for="cfgInterval">Check interval (min)</label>
-              <input id="cfgInterval" type="number" min="1" max="1440" step="1" />
+            <div class="p-4 sm:p-5 min-w-0">
+              <div class="text-[11px] uppercase tracking-wider text-ink-subtle font-medium">Watchlist</div>
+              <div id="statWatch" class="text-2xl font-semibold tracking-tight text-white mt-1.5 truncate">0</div>
+              <div id="statChannel" class="text-xs text-ink-muted mt-1 truncate">Channel: Not selected</div>
             </div>
           </div>
-          <div class="form-foot">
-            <span class="hint">Applies live &amp; saves to <code>.env</code></span>
-            <button type="submit" class="primary">Save</button>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btnCheck" onclick="runAction('/api/actions/check', this)"
+              class="px-3.5 py-2 rounded-lg bg-white hover:bg-neutral-200 active:scale-[0.98] text-black font-medium text-xs transition-colors disabled:opacity-40">Check &amp; post now</button>
+            <button id="btnTestChannel" onclick="runAction('/api/actions/test-channel', this)"
+              class="px-3.5 py-2 rounded-lg bg-surface-2 hover:bg-surface-3 border border-line-strong hover:border-[#444] text-ink font-medium text-xs transition-colors disabled:opacity-40">Send test alert</button>
+            <button id="btnToggleSched" onclick="runAction('/api/bot/toggle-scheduler', this)"
+              class="px-3.5 py-2 rounded-lg bg-surface-2 hover:bg-surface-3 border border-line-strong hover:border-[#444] text-ink font-medium text-xs transition-colors disabled:opacity-40">Pause auto-check</button>
+            <button id="btnStartBot" onclick="runAction('/api/bot/start', this)"
+              class="hidden px-3.5 py-2 rounded-lg bg-surface-2 hover:bg-surface-3 border border-line-strong hover:border-[#444] text-ink font-medium text-xs transition-colors disabled:opacity-40">Start bot</button>
+            <button id="btnCleanup" onclick="runAction('/api/actions/cleanup', this)"
+              class="px-3.5 py-2 rounded-lg bg-surface-2 hover:bg-surface-3 border border-line-strong hover:border-[#444] text-ink font-medium text-xs transition-colors disabled:opacity-40">Clean up expired</button>
+            <button id="btnRevert" onclick="confirmRevert(this)"
+              class="px-3.5 py-2 rounded-lg bg-transparent hover:bg-danger/10 border border-danger/35 hover:border-danger/60 text-danger font-medium text-xs transition-colors disabled:opacity-40">Revert all messages</button>
           </div>
-        </form>
-      </div>
-    </div>
+        </section>
 
-    <div class="card mb">
-      <div class="section-head">
-        <h2>Member Watchlist</h2>
-        <span class="meta">Managed via <code>/watch</code> in Discord</span>
-      </div>
-      <ul class="watchlist-list" id="watchlistBox">
-        <li class="empty">No watched games yet.</li>
-      </ul>
-    </div>
+        <!-- Section 2: Bot Token & Servers/Channels -->
+        <section id="section-setup" class="scroll-section grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="bg-surface border border-line rounded-xl p-5 flex flex-col">
+            <div class="flex items-center justify-between gap-2 mb-4 min-h-[28px]">
+              <h2 class="text-sm font-semibold text-white"><span class="text-ink-subtle font-mono font-normal mr-2">01</span>Bot Token</h2>
+              <span id="tokenStateBadge" class="text-xs text-ink-muted">—</span>
+            </div>
 
-    <div class="card">
-      <div class="section-head">
-        <h2>Live Deals</h2>
-        <button class="ghost" id="btnLoadDeals" onclick="loadDeals()">Fetch deals</button>
-      </div>
-      <div class="deals-controls">
-        <input id="dealSearch" type="search" placeholder="Filter by title…" oninput="renderDeals()" />
-        <span id="dealsCount" class="meta">—</span>
-      </div>
-      <div class="deals-grid" id="dealsGrid">
-        <p class="empty">Loading live Steam deals...</p>
-      </div>
+            <div id="tokenSavedBox" class="hidden p-3 rounded-lg bg-black border border-line mb-3 text-xs text-ink-muted">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <span id="tokenSavedText" class="flex items-center gap-2">Bot token saved in <code>.env</code> and connected.</span>
+                <button type="button" onclick="toggleTokenForm()" class="px-2.5 py-1 rounded-md border border-line hover:border-line-strong text-xs text-ink-muted hover:text-white transition-colors">Change</button>
+              </div>
+            </div>
+
+            <form id="tokenForm" onsubmit="saveBotToken(event)" class="mt-auto">
+              <label for="botTokenInput" class="block text-xs font-medium text-ink-muted mb-1.5">Discord bot token</label>
+              <input id="botTokenInput" type="password" placeholder="Paste bot token…" autocomplete="off"
+                class="w-full px-3 py-2 rounded-lg bg-black border border-line text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:border-[#555] transition-colors" />
+              <div class="mt-3.5 flex items-center justify-between gap-2 flex-wrap">
+                <span class="text-xs text-ink-subtle">Verified with Discord &amp; saved to <code>.env</code>.</span>
+                <button type="submit" id="btnSaveToken" class="px-3.5 py-2 rounded-lg bg-white hover:bg-neutral-200 text-black font-medium text-xs transition-colors disabled:opacity-40">Verify &amp; Connect</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="bg-surface border border-line rounded-xl p-5 flex flex-col">
+            <div class="flex items-center justify-between gap-2 mb-4 min-h-[28px] flex-wrap">
+              <h2 class="text-sm font-semibold text-white"><span class="text-ink-subtle font-mono font-normal mr-2">02</span>Servers &amp; Channels</h2>
+              <div class="flex items-center gap-1.5">
+                <a id="btnInviteBot" href="#" target="_blank" rel="noopener"
+                  class="hidden px-2.5 py-1 rounded-md border border-line hover:border-line-strong text-xs text-ink-muted hover:text-white transition-colors">Invite bot ↗</a>
+                <button type="button" id="btnReloadChannels" onclick="loadChannels(true)"
+                  class="px-2.5 py-1 rounded-md border border-line hover:border-line-strong text-xs text-ink-muted hover:text-white transition-colors disabled:opacity-40">Reload</button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label for="serverSelect" class="block text-xs font-medium text-ink-muted mb-1.5">Discord server</label>
+                <select id="serverSelect" onchange="onServerChange()" disabled
+                  class="custom-select w-full px-3 py-2 rounded-lg bg-black border border-line text-sm text-ink focus:outline-none focus:border-[#555] disabled:opacity-45 disabled:cursor-not-allowed transition-colors">
+                  <option value="">Connect bot first...</option>
+                </select>
+              </div>
+              <div>
+                <label for="channelSelect" class="block text-xs font-medium text-ink-muted mb-1.5">Text channel</label>
+                <select id="channelSelect" onchange="onChannelChange()" disabled
+                  class="custom-select w-full px-3 py-2 rounded-lg bg-black border border-line text-sm text-ink focus:outline-none focus:border-[#555] disabled:opacity-45 disabled:cursor-not-allowed transition-colors">
+                  <option value="">Select a server first...</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="mt-3.5 flex items-center justify-between gap-2 flex-wrap">
+              <span id="channelHint" class="text-xs text-ink-subtle">Connect your Discord bot to load servers &amp; channels.</span>
+              <button type="button" id="btnAddChannel" onclick="addSelectedChannel()" disabled
+                class="px-3.5 py-2 rounded-lg bg-white hover:bg-neutral-200 text-black font-medium text-xs transition-colors disabled:opacity-40">Add channel</button>
+            </div>
+
+            <div id="selectedChannelsBox" class="flex flex-wrap gap-1.5 mt-3.5"></div>
+          </div>
+        </section>
+
+        <!-- Section 3: Activity & Settings -->
+        <section id="section-activity" class="scroll-section grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="bg-surface border border-line rounded-xl p-5 flex flex-col">
+            <div class="flex items-center justify-between gap-2 mb-3.5 min-h-[28px]">
+              <h2 class="text-sm font-semibold text-white">Activity</h2>
+              <button type="button" onclick="loadStatus()" class="px-2.5 py-1 rounded-md border border-line hover:border-line-strong text-xs text-ink-muted hover:text-white transition-colors">Refresh</button>
+            </div>
+            <div id="logBox" class="flex-1 min-h-[240px] max-h-[268px] overflow-y-auto bg-black border border-line rounded-lg p-3 font-mono text-[11.5px] text-neutral-300 leading-relaxed">
+              Loading logs...
+            </div>
+          </div>
+
+          <div class="bg-surface border border-line rounded-xl p-5">
+            <div class="flex items-center justify-between gap-2 mb-3.5 min-h-[28px]">
+              <h2 class="text-sm font-semibold text-white">Settings</h2>
+            </div>
+            <form id="settingsForm" onsubmit="saveSettings(event)">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label for="cfgCountry" class="block text-xs font-medium text-ink-muted mb-1.5">Steam region</label>
+                  <input id="cfgCountry" maxlength="2" placeholder="PH"
+                    class="w-full px-3 py-2 rounded-lg bg-black border border-line text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:border-[#555] transition-colors" />
+                </div>
+                <div>
+                  <label for="cfgMin" class="block text-xs font-medium text-ink-muted mb-1.5">Min discount (%)</label>
+                  <input id="cfgMin" type="number" min="1" max="99"
+                    class="w-full px-3 py-2 rounded-lg bg-black border border-line text-sm text-ink focus:outline-none focus:border-[#555] transition-colors" />
+                </div>
+                <div>
+                  <label for="cfgMax" class="block text-xs font-medium text-ink-muted mb-1.5">Max deals per check</label>
+                  <input id="cfgMax" type="number" min="1" max="200"
+                    class="w-full px-3 py-2 rounded-lg bg-black border border-line text-sm text-ink focus:outline-none focus:border-[#555] transition-colors" />
+                </div>
+                <div>
+                  <label for="cfgInterval" class="block text-xs font-medium text-ink-muted mb-1.5">Check interval (min)</label>
+                  <input id="cfgInterval" type="number" min="1" max="1440" step="1"
+                    class="w-full px-3 py-2 rounded-lg bg-black border border-line text-sm text-ink focus:outline-none focus:border-[#555] transition-colors" />
+                </div>
+                <div class="sm:col-span-2">
+                  <label for="cfgExpireHours" class="block text-xs font-medium text-ink-muted mb-1.5">Auto-expire fallback (hours for undated deals)</label>
+                  <input id="cfgExpireHours" type="number" min="1" max="720" step="1"
+                    class="w-full px-3 py-2 rounded-lg bg-black border border-line text-sm text-ink focus:outline-none focus:border-[#555] transition-colors" />
+                </div>
+              </div>
+              <div class="mt-4 flex items-center justify-between gap-2 flex-wrap">
+                <span class="text-xs text-ink-subtle">Expired deals auto-delete &amp; save to <code>.env</code></span>
+                <button type="submit" class="px-4 py-2 rounded-lg bg-white hover:bg-neutral-200 text-black font-medium text-xs transition-colors">Save</button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <!-- Section 4: Member Watchlist -->
+        <section id="section-watchlist" class="scroll-section bg-surface border border-line rounded-xl p-5">
+          <div class="flex items-center justify-between gap-2 mb-3.5 min-h-[28px] flex-wrap">
+            <h2 class="text-sm font-semibold text-white">Member Watchlist</h2>
+            <span class="text-xs text-ink-muted">Managed via <code>/watch</code> in Discord</span>
+          </div>
+          <ul id="watchlistBox" class="divide-y divide-line max-h-60 overflow-y-auto">
+            <li class="py-2 text-xs text-ink-subtle">No watched games yet.</li>
+          </ul>
+        </section>
+
+        <!-- Section 5: Live Steam Deals (Smooth Scrollable Grid) -->
+        <section id="section-deals" class="scroll-section bg-surface border border-line rounded-xl p-5">
+          <div class="flex items-center justify-between gap-2 mb-3.5 min-h-[28px] flex-wrap">
+            <div class="flex items-center gap-2.5">
+              <h2 class="text-sm font-semibold text-white">Live Sales</h2>
+              <span id="dealsCount" class="text-xs text-ink-muted font-mono">—</span>
+            </div>
+            <button type="button" id="btnLoadDeals" onclick="loadDeals()"
+              class="px-3 py-1 rounded-md border border-line hover:border-line-strong text-xs text-ink-muted hover:text-white transition-colors disabled:opacity-40">Fetch deals</button>
+          </div>
+
+          <div class="mb-4">
+            <input id="dealSearch" type="search" placeholder="Filter live sales by game title…" oninput="renderDeals()"
+              class="w-full px-3 py-2 rounded-lg bg-black border border-line text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:border-[#555] transition-colors" />
+          </div>
+
+          <div id="dealsGrid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 max-h-[680px] overflow-y-auto pr-1">
+            <p class="text-xs text-ink-subtle">Loading live Steam deals...</p>
+          </div>
+        </section>
+
+        <!-- Section 6: Help & Discord Developer Portal Setup Guide -->
+        <section id="section-help" class="scroll-section bg-surface border border-line rounded-xl p-5">
+          <div class="flex items-center justify-between gap-2 mb-4 min-h-[28px] flex-wrap">
+            <h2 class="text-sm font-semibold text-white">Help — Create &amp; Setup a New Discord Bot</h2>
+            <div class="flex items-center gap-1.5">
+              <a href="https://discord.com/developers/applications" target="_blank" rel="noopener"
+                class="px-2.5 py-1 rounded-md border border-line hover:border-line-strong text-xs text-ink-muted hover:text-white transition-colors">Developer Portal ↗</a>
+              <button type="button" onclick="openHelpModal()"
+                class="px-2.5 py-1 rounded-md border border-line hover:border-line-strong text-xs text-ink-muted hover:text-white transition-colors">Expand</button>
+            </div>
+          </div>
+          <div id="inlineHelpBody"></div>
+        </section>
+
+      </main>
     </div>
   </div>
 
-  <div id="toast" class="toast"></div>
+  <!-- Help & Setup Modal (accessible from Login Gate & Top Bar) -->
+  <div id="helpModal" onclick="if (event.target === this) closeHelpModal()"
+    class="hidden fixed inset-0 z-[95] bg-black/80 backdrop-blur-sm items-center justify-center p-4">
+    <div role="dialog" aria-modal="true" aria-labelledby="helpModalTitle"
+      class="w-full max-w-2xl max-h-[88vh] overflow-y-auto bg-surface border border-line-strong rounded-2xl p-6 shadow-2xl">
+      <div class="flex items-start justify-between gap-3 mb-4 pb-3.5 border-b border-line">
+        <div>
+          <h2 id="helpModalTitle" class="text-base font-semibold text-white">Discord Bot Setup Guide</h2>
+          <p class="text-xs text-ink-muted mt-0.5">Concise 5-step checklist to create &amp; connect a new Steam Sale Bot in the Discord Developer Portal.</p>
+        </div>
+        <button type="button" onclick="closeHelpModal()" class="px-2.5 py-1 rounded-md border border-line hover:border-line-strong text-xs text-ink-muted hover:text-white transition-colors shrink-0">Close</button>
+      </div>
+      <div id="modalHelpBody"></div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="fixed bottom-5 right-5 z-[100] max-w-sm px-4 py-3 rounded-xl text-xs font-medium bg-white text-black shadow-2xl opacity-0 translate-y-2 pointer-events-none transition-[opacity,transform] duration-200"></div>
 
   <script>
     let allDeals = [];
@@ -468,21 +506,62 @@
     let settingsLoaded = false;
     let channelsLoadedOnce = false;
     let lastBotState = "";
-
+    let lastLogKey = "";
     let forceShowTokenForm = false;
+    let authInfo = null;
+    let statusTimer = null;
+
+    function toggleMobileNav(open) {
+      const nav = document.getElementById("sideNav");
+      const backdrop = document.getElementById("mobileNavBackdrop");
+      if (open) {
+        nav.classList.remove("-translate-x-full");
+        backdrop.classList.remove("hidden");
+      } else {
+        nav.classList.add("-translate-x-full");
+        backdrop.classList.add("hidden");
+      }
+    }
+
+    function onNavClick() {
+      toggleMobileNav(false);
+    }
+
+    function setupScrollSpy() {
+      const links = Array.from(document.querySelectorAll(".nav-link[data-nav]"));
+      const sections = links.map(l => document.getElementById(l.dataset.nav)).filter(Boolean);
+      if (!sections.length || !("IntersectionObserver" in window)) return;
+
+      const observer = new IntersectionObserver(entries => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            const id = entry.target.id;
+            for (const l of links) {
+              l.classList.toggle("active", l.dataset.nav === id);
+            }
+          }
+        }
+      }, { rootMargin: "-20% 0px -65% 0px", threshold: 0 });
+
+      for (const s of sections) observer.observe(s);
+    }
 
     function toggleTokenForm() {
       forceShowTokenForm = !forceShowTokenForm;
       const form = document.getElementById("tokenForm");
-      form.style.display = forceShowTokenForm ? "block" : "none";
+      form.classList.toggle("hidden", !forceShowTokenForm);
     }
 
     function showToast(msg) {
       const el = document.getElementById("toast");
       el.textContent = msg;
-      el.classList.add("show");
+      el.classList.remove("opacity-0", "translate-y-2", "pointer-events-none");
+      el.classList.add("opacity-100", "translate-y-0");
       clearTimeout(el._t);
-      el._t = setTimeout(() => el.classList.remove("show"), 4000);
+      el._t = setTimeout(() => {
+        el.classList.add("opacity-0", "translate-y-2", "pointer-events-none");
+        el.classList.remove("opacity-100", "translate-y-0");
+      }, 4200);
     }
 
     function esc(str) {
@@ -491,97 +570,284 @@
       ));
     }
 
+    function copyText(text, label = "Copied to clipboard!") {
+      navigator.clipboard?.writeText(text).then(
+        () => showToast(label),
+        () => showToast("Select and copy manually.")
+      );
+    }
+
+    function copyRedirectUri() {
+      copyText(document.getElementById("setupRedirectUri").textContent, "Copied Redirect URI to clipboard!");
+    }
+
+    function renderHelpGuide(redirectUri) {
+      const uri = redirectUri || `${window.location.origin}/auth/callback`;
+      const html = `
+        <ol class="space-y-2.5">
+          <li class="grid grid-cols-[24px_1fr] gap-3 items-start p-3 rounded-lg bg-black border border-line">
+            <span class="w-6 h-6 rounded-full bg-surface-3 border border-line-strong text-xs font-mono font-semibold text-white grid place-items-center mt-0.5">1</span>
+            <div>
+              <h3 class="text-xs font-semibold text-white mb-0.5">Create an Application</h3>
+              <p class="text-xs text-ink-muted leading-relaxed">Open <a href="https://discord.com/developers/applications" target="_blank" rel="noopener" class="text-indigo-300 underline underline-offset-2 hover:text-indigo-200">Discord Developer Portal</a> → click <strong class="text-ink">New Application</strong> → enter a name (e.g. <code>Steam Sale Bot</code>) → click <strong class="text-ink">Create</strong>.</p>
+            </div>
+          </li>
+          <li class="grid grid-cols-[24px_1fr] gap-3 items-start p-3 rounded-lg bg-black border border-line">
+            <span class="w-6 h-6 rounded-full bg-surface-3 border border-line-strong text-xs font-mono font-semibold text-white grid place-items-center mt-0.5">2</span>
+            <div>
+              <h3 class="text-xs font-semibold text-white mb-0.5">Configure OAuth2 (Web Dashboard Login)</h3>
+              <p class="text-xs text-ink-muted leading-relaxed">Go to <strong class="text-ink">OAuth2</strong> → copy <strong class="text-ink">Client ID</strong> and click <strong class="text-ink">Reset Secret</strong> to copy <strong class="text-ink">Client Secret</strong>. Under <strong class="text-ink">Redirects</strong>, add this exact URL and click <strong class="text-ink">Save Changes</strong>:</p>
+              <div class="flex items-center gap-1.5 mt-2">
+                <code class="flex-1 text-[11px] py-1 px-2">${esc(uri)}</code>
+                <button type="button" onclick="copyText('${esc(uri)}', 'Copied Redirect URI!')" class="px-2.5 py-1 rounded-md border border-line hover:border-line-strong text-[11px] text-ink-muted hover:text-white transition-colors shrink-0">Copy</button>
+              </div>
+            </div>
+          </li>
+          <li class="grid grid-cols-[24px_1fr] gap-3 items-start p-3 rounded-lg bg-black border border-line">
+            <span class="w-6 h-6 rounded-full bg-surface-3 border border-line-strong text-xs font-mono font-semibold text-white grid place-items-center mt-0.5">3</span>
+            <div>
+              <h3 class="text-xs font-semibold text-white mb-0.5">Generate Your Bot Token</h3>
+              <p class="text-xs text-ink-muted leading-relaxed">Open <strong class="text-ink">Bot</strong> → click <strong class="text-ink">Reset Token</strong> → confirm &amp; <strong class="text-ink">Copy</strong> the token. <em class="text-ink-subtle">No Privileged Gateway Intents are needed (leave Presence, Server Members, and Message Content OFF).</em></p>
+            </div>
+          </li>
+          <li class="grid grid-cols-[24px_1fr] gap-3 items-start p-3 rounded-lg bg-black border border-line">
+            <span class="w-6 h-6 rounded-full bg-surface-3 border border-line-strong text-xs font-mono font-semibold text-white grid place-items-center mt-0.5">4</span>
+            <div>
+              <h3 class="text-xs font-semibold text-white mb-0.5">Invite the Bot to Your Discord Server(s)</h3>
+              <p class="text-xs text-ink-muted leading-relaxed">After saving your token in <strong class="text-ink">01</strong>, click <strong class="text-ink">Invite bot</strong> in <strong class="text-ink">02</strong> (permissions pre-filled). Or in <strong class="text-ink">OAuth2 → URL Generator</strong>, check scopes <code>bot</code> + <code>applications.commands</code> and permissions <code>View Channels</code>, <code>Send Messages</code>, <code>Embed Links</code>, <code>Read Message History</code>, and <code>Manage Messages</code>.</p>
+            </div>
+          </li>
+          <li class="grid grid-cols-[24px_1fr] gap-3 items-start p-3 rounded-lg bg-black border border-line">
+            <span class="w-6 h-6 rounded-full bg-surface-3 border border-line-strong text-xs font-mono font-semibold text-white grid place-items-center mt-0.5">5</span>
+            <div>
+              <h3 class="text-xs font-semibold text-white mb-0.5">Connect &amp; Pick Channels</h3>
+              <p class="text-xs text-ink-muted leading-relaxed">Sign in with Discord → paste your Bot Token in <strong class="text-ink">01 Bot Token</strong> → <strong class="text-ink">Verify &amp; Connect</strong> → pick your server &amp; channel in <strong class="text-ink">02</strong> → <strong class="text-ink">Add channel</strong> → <strong class="text-ink">Send test alert</strong>.</p>
+            </div>
+          </li>
+        </ol>
+        <div class="mt-3 p-3 rounded-lg bg-surface-2 border border-line text-xs text-ink-muted leading-relaxed">
+          <strong class="text-white">Auto-Expiry &amp; Permissions:</strong> Expired Steam sales are automatically trimmed/deleted on every check cycle (undated deals expire after your fallback hours). Ensure the bot has <code>Manage Messages</code> &amp; <code>Embed Links</code> — for private channels, grant the bot's role access in Discord Channel Settings.
+        </div>
+        <div class="flex flex-wrap gap-2 mt-3.5 pt-3.5 border-t border-line">
+          <a href="https://discord.com/developers/applications" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-md border border-line hover:border-line-strong text-xs text-ink-muted hover:text-white transition-colors">Discord Developer Portal ↗</a>
+          <a href="https://discordapi.com/permissions.html#274877975552" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-md border border-line hover:border-line-strong text-xs text-ink-muted hover:text-white transition-colors">Permissions (274877975552) ↗</a>
+          <a href="https://discord.com/developers/docs/topics/oauth2" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-md border border-line hover:border-line-strong text-xs text-ink-muted hover:text-white transition-colors">Discord OAuth2 Docs ↗</a>
+          <a href="https://store.steampowered.com/specials" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-md border border-line hover:border-line-strong text-xs text-ink-muted hover:text-white transition-colors">Steam Specials ↗</a>
+          <a href="https://www.python.org/downloads/" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-md border border-line hover:border-line-strong text-xs text-ink-muted hover:text-white transition-colors">Python 3.10+ ↗</a>
+        </div>
+      `;
+      const inlineEl = document.getElementById("inlineHelpBody");
+      const modalEl = document.getElementById("modalHelpBody");
+      if (inlineEl) inlineEl.innerHTML = html;
+      if (modalEl) modalEl.innerHTML = html;
+    }
+
+    function openHelpModal() {
+      renderHelpGuide(authInfo?.redirect_uri);
+      const m = document.getElementById("helpModal");
+      m.classList.remove("hidden");
+      m.classList.add("flex");
+    }
+
+    function closeHelpModal() {
+      const m = document.getElementById("helpModal");
+      m.classList.add("hidden");
+      m.classList.remove("flex");
+    }
+
+    document.addEventListener("keydown", e => {
+      if (e.key === "Escape") {
+        closeHelpModal();
+        toggleMobileNav(false);
+      }
+    });
+
+    function showOAuthSetupForm(show) {
+      document.getElementById("oauthSetupPanel").classList.toggle("hidden", !show);
+      document.getElementById("oauthLoginPanel").classList.toggle("hidden", show);
+      document.getElementById("btnCancelOAuthSetup").classList.toggle("hidden", !(show && authInfo && authInfo.oauth_configured));
+      document.getElementById("loginSubtitle").textContent = show
+        ? "One-time setup: connect your Discord app's OAuth2 credentials to enable Discord sign-in."
+        : "Sign in and authorize with Discord before accessing your bot dashboard.";
+    }
+
+    async function saveOAuthSetup(e) {
+      e.preventDefault();
+      const btn = document.getElementById("btnSaveOAuth");
+      const client_id = document.getElementById("setupClientId").value.trim();
+      const client_secret = document.getElementById("setupClientSecret").value.trim();
+
+      btn.disabled = true;
+      btn.textContent = "Saving...";
+      try {
+        const r = await fetch("/api/auth/setup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ client_id, client_secret }),
+        });
+        const d = await r.json();
+        if (d.ok) {
+          document.getElementById("setupClientSecret").value = "";
+          document.getElementById("loginErrBox").classList.add("hidden");
+          showToast(d.message || "Saved! Click Continue with Discord.");
+          window.history.replaceState({}, "", "/");
+          await initAuth();
+        } else {
+          const box = document.getElementById("loginErrBox");
+          box.textContent = d.error || "Could not save OAuth2 credentials.";
+          box.classList.remove("hidden");
+        }
+      } catch (err) {
+        showToast("Error saving OAuth2 settings: " + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Save & Enable Discord Login";
+      }
+    }
+
     async function initAuth() {
       const params = new URLSearchParams(window.location.search);
       const authErr = params.get("auth_error");
       const r = await fetch("/api/auth/me");
       const auth = await r.json();
+      authInfo = auth;
+      renderHelpGuide(auth.redirect_uri);
 
-      if (auth.oauth_configured && !auth.logged_in) {
-        document.getElementById("loginGate").style.display = "flex";
-        document.getElementById("appShell").style.display = "none";
+      const gate = document.getElementById("loginGate");
+      const shell = document.getElementById("appShell");
+
+      if (!auth.oauth_configured || !auth.logged_in) {
+        gate.classList.remove("hidden");
+        gate.classList.add("flex");
+        shell.classList.add("hidden");
+        shell.classList.remove("flex");
+
+        document.getElementById("setupRedirectUri").textContent = auth.redirect_uri;
+        if (auth.client_id) {
+          document.getElementById("setupClientId").value = auth.client_id;
+        }
+        document.getElementById("oauthReconfigWrap").classList.toggle("hidden", !auth.can_configure_oauth);
+        showOAuthSetupForm(!auth.oauth_configured);
+
         if (authErr) {
           const msgs = {
-            not_authorized: "Your Discord account is not in ALLOWED_DISCORD_IDS.",
-            invalid_state: "Login session expired. Please try signing in again.",
-            access_denied: "Discord authorization was cancelled.",
+            not_authorized: "Your Discord account is not authorized in ALLOWED_DISCORD_IDS.",
+            invalid_state: "Login session expired. Please click Authorize & Continue with Discord again.",
+            access_denied: "Discord authorization was cancelled. Please authorize to continue.",
+            invalid_client: "Invalid Discord Client ID or Client Secret. Check OAuth2 settings in Discord Developer Portal.",
+            token_exchange_failed: "Discord OAuth2 failed. Make sure this exact Redirect URI is added in Discord Developer Portal → OAuth2: " + auth.redirect_uri,
+            oauth_not_configured: "Please enter your Discord OAuth2 Client ID & Client Secret below first.",
           };
           const box = document.getElementById("loginErrBox");
           box.textContent = msgs[authErr] || ("Discord login error: " + authErr);
-          box.style.display = "block";
+          box.classList.remove("hidden");
         }
         return false;
       }
 
-      document.getElementById("loginGate").style.display = "none";
-      document.getElementById("appShell").style.display = "block";
+      gate.classList.add("hidden");
+      gate.classList.remove("flex");
+      shell.classList.remove("hidden");
+      shell.classList.add("flex");
 
-      if (auth.logged_in && auth.user) {
+      if (auth.user) {
         document.getElementById("userAvatar").src = auth.user.avatar_url;
         document.getElementById("userName").textContent = auth.user.username;
-        document.getElementById("userPill").style.display = "inline-flex";
-      } else if (!auth.oauth_configured) {
-        document.getElementById("redirectUriHint").textContent = auth.redirect_uri;
-        document.getElementById("oauthHintBanner").style.display = "block";
+        const pill = document.getElementById("userPill");
+        pill.classList.remove("hidden");
+        pill.classList.add("inline-flex");
       }
       return true;
+    }
+
+    function scheduleNextStatusPoll(state) {
+      clearTimeout(statusTimer);
+      const delay = state === "connecting" ? 2000 : 6000;
+      statusTimer = setTimeout(loadStatus, delay);
+    }
+
+    function dotColorClass(state) {
+      if (state === "online") return "bg-ok shadow-[0_0_0_3px_rgba(62,207,142,0.18)]";
+      if (state === "connecting") return "bg-warn";
+      if (state === "error" || state === "stopped" || state === "no_token") return "bg-danger";
+      return "bg-ink-subtle";
     }
 
     async function loadStatus() {
       try {
         const r = await fetch("/api/status");
         if (r.status === 401) { window.location.reload(); return; }
-        if (!r.ok) return;
+        if (!r.ok) { scheduleNextStatusPoll("idle"); return; }
         const d = await r.json();
 
-        const dot = document.getElementById("statusDot");
-        dot.className = "dot " + d.bot_state;
+        document.getElementById("statusDot").className = "w-2 h-2 rounded-full shrink-0 " + dotColorClass(d.bot_state);
         const stateLabels = {
           online: `Online · ${d.bot_user}`,
           connecting: "Connecting...",
           no_token: "No bot token",
-          error: "Login error",
+          error: "Connection error",
           stopped: "Stopped",
         };
         document.getElementById("statusText").textContent = stateLabels[d.bot_state] || d.bot_state;
         document.getElementById("botSubtitle").textContent =
-          d.bot_error ? `Error: ${d.bot_error}` : `${d.config.country} · ${d.config.min_discount}%+ · every ${d.config.check_minutes}m`;
+          d.bot_error
+            ? `Error: ${d.bot_error}`
+            : `${d.config.country} · ${d.config.min_discount}%+ · every ${d.config.check_minutes}m${d.guild_count ? ` · ${d.guild_count} server${d.guild_count === 1 ? "" : "s"}` : ""}`;
 
         document.getElementById("tokenStateBadge").textContent =
-          d.bot_state === "online" ? "Connected" : (d.has_token ? "Set · not online" : "Not set");
+          d.bot_state === "online"
+            ? "Connected"
+            : (d.bot_state === "connecting" ? "Connecting..." : (d.has_token ? "Saved · offline" : "Not set"));
+
+        const inviteBtn = document.getElementById("btnInviteBot");
+        if (d.bot_invite_url) {
+          inviteBtn.href = d.bot_invite_url;
+          inviteBtn.classList.remove("hidden");
+        } else {
+          inviteBtn.classList.add("hidden");
+        }
 
         const savedBox = document.getElementById("tokenSavedBox");
         const tokenForm = document.getElementById("tokenForm");
         if (d.bot_state === "online") {
           document.getElementById("tokenSavedText").innerHTML =
-            `<span class="dot online"></span>Connected as <strong>${esc(d.bot_user)}</strong>`;
-          savedBox.style.display = "block";
-          tokenForm.style.display = forceShowTokenForm ? "block" : "none";
+            `<span class="w-2 h-2 rounded-full bg-ok inline-block shrink-0"></span><span>Connected as <strong class="text-white">${esc(d.bot_user)}</strong></span>`;
+          savedBox.classList.remove("hidden");
+          tokenForm.classList.toggle("hidden", !forceShowTokenForm);
+        } else if (d.has_token && d.bot_state === "connecting") {
+          document.getElementById("tokenSavedText").innerHTML =
+            `<span class="w-2 h-2 rounded-full bg-warn inline-block shrink-0"></span><span>Token saved in <code>.env</code> — connecting…</span>`;
+          savedBox.classList.remove("hidden");
+          tokenForm.classList.toggle("hidden", !forceShowTokenForm);
         } else {
-          savedBox.style.display = "none";
-          tokenForm.style.display = "block";
+          savedBox.classList.add("hidden");
+          tokenForm.classList.remove("hidden");
         }
 
         document.getElementById("schedPill").textContent =
           "Auto-check " + (d.scheduler_running ? "on" : "paused");
         document.getElementById("btnToggleSched").textContent =
           d.scheduler_running ? "Pause auto-check" : "Resume auto-check";
-        document.getElementById("btnStartBot").style.display =
-          (d.bot_state === "stopped" || d.bot_state === "error") && d.has_token ? "inline-block" : "none";
+        document.getElementById("btnStartBot").classList.toggle(
+          "hidden",
+          !((d.bot_state === "stopped" || d.bot_state === "error") && d.has_token)
+        );
 
-        // Reload Discord channel list automatically as soon as bot transitions to online
         if (d.bot_state === "online" && (lastBotState !== "online" || !channelsLoadedOnce)) {
           channelsLoadedOnce = true;
-          loadChannels();
-        } else if (d.bot_state !== "online") {
+          loadChannels(false);
+        } else if (d.has_token && !channelsLoadedOnce) {
+          channelsLoadedOnce = true;
+          loadChannels(false);
+        } else if (!d.has_token) {
           document.getElementById("serverSelect").disabled = true;
           document.getElementById("channelSelect").disabled = true;
           document.getElementById("btnAddChannel").disabled = true;
-          document.getElementById("channelHint").textContent = "Connect your Discord bot first to pick channels.";
+          document.getElementById("channelHint").textContent = "Paste and verify your Discord bot token first.";
         }
         lastBotState = d.bot_state;
 
-        // Fetched stats
+        // Stats
         const lf = d.last_fetch || {};
         if (lf.ok === true) {
           document.getElementById("statFetched").textContent = `${lf.total}`;
@@ -596,7 +862,6 @@
           document.getElementById("statFetchedSub").textContent = "Not fetched yet";
         }
 
-        // Seasonal sale
         if (d.active_sale) {
           document.getElementById("statSale").textContent = d.active_sale.name;
           document.getElementById("statSaleSub").textContent = `Live · ${d.active_sale.remaining} left`;
@@ -612,6 +877,7 @@
         document.getElementById("statMsgs").textContent = d.tracked_messages;
         document.getElementById("statSeen").textContent = `${d.seen_count} seen keys cached`;
         document.getElementById("statWatch").textContent = `${d.watchlist.length}`;
+        document.getElementById("navWatchCount").textContent = `${d.watchlist.length}`;
         document.getElementById("statChannel").textContent =
           d.config.channel_label ? `Channel: ${d.config.channel_label}` :
           (d.config.channel_id ? `Channel ID: ${d.config.channel_id}` : "Channel: Not selected");
@@ -621,36 +887,46 @@
           document.getElementById("cfgMin").value = d.config.min_discount;
           document.getElementById("cfgMax").value = d.config.max_per_check;
           document.getElementById("cfgInterval").value = d.config.check_minutes;
+          document.getElementById("cfgExpireHours").value = d.config.expire_fallback_hours ?? 72;
           settingsLoaded = true;
         }
 
         // Watchlist
         const wbox = document.getElementById("watchlistBox");
         if (!d.watchlist.length) {
-          wbox.innerHTML = '<li class="empty">No watched games yet. Use <code>/watch</code> in Discord.</li>';
+          wbox.innerHTML = '<li class="py-2 text-xs text-ink-subtle">No watched games yet. Use <code>/watch</code> in Discord.</li>';
         } else {
           wbox.innerHTML = d.watchlist.map(w => `
-            <li class="watchlist-item">
-              <a href="https://store.steampowered.com/app/${esc(w.appid)}" target="_blank" rel="noopener">${esc(w.name)}</a>
-              <span class="meta">${w.watchers} watcher${w.watchers === 1 ? "" : "s"}</span>
+            <li class="flex items-center justify-between py-2.5 text-sm">
+              <a href="https://store.steampowered.com/app/${esc(w.appid)}" target="_blank" rel="noopener" class="font-medium text-ink hover:underline underline-offset-4">${esc(w.name)}</a>
+              <span class="text-xs text-ink-muted">${w.watchers} watcher${w.watchers === 1 ? "" : "s"}</span>
             </li>
           `).join("");
         }
 
-        // Logs
-        const lbox = document.getElementById("logBox");
-        if (!d.logs.length) {
-          lbox.innerHTML = '<div class="empty">No logs yet.</div>';
-        } else {
-          const atBottom = lbox.scrollHeight - lbox.scrollTop - lbox.clientHeight < 40;
-          lbox.innerHTML = d.logs.map(l => {
-            const t = new Date(l.time).toLocaleTimeString();
-            return `<div class="log-line log-${esc(l.level)}"><span class="log-time">${t}</span>${esc(l.message)}</div>`;
-          }).join("");
-          if (atBottom) lbox.scrollTop = lbox.scrollHeight;
+        // Logs (skip DOM rewrite if unchanged for better performance)
+        const logs = d.logs || [];
+        const logKey = logs.length ? `${logs.length}:${logs[logs.length - 1].time}:${logs[logs.length - 1].message}` : "empty";
+        if (logKey !== lastLogKey) {
+          lastLogKey = logKey;
+          const lbox = document.getElementById("logBox");
+          if (!logs.length) {
+            lbox.innerHTML = '<div class="text-ink-subtle">No logs yet.</div>';
+          } else {
+            const atBottom = lbox.scrollHeight - lbox.scrollTop - lbox.clientHeight < 40;
+            lbox.innerHTML = logs.map(l => {
+              const t = new Date(l.time).toLocaleTimeString();
+              const cls = l.level === "ERROR" ? "text-danger" : (l.level === "WARNING" ? "text-warn" : "");
+              return `<div class="break-words ${cls}"><span class="text-ink-subtle mr-2">${t}</span>${esc(l.message)}</div>`;
+            }).join("");
+            if (atBottom) lbox.scrollTop = lbox.scrollHeight;
+          }
         }
+
+        scheduleNextStatusPoll(d.bot_state);
       } catch (err) {
         console.error(err);
+        scheduleNextStatusPoll("idle");
       }
     }
 
@@ -672,9 +948,11 @@
         const d = await r.json();
         if (d.ok) {
           input.value = "";
+          forceShowTokenForm = false;
           channelsLoadedOnce = false;
-          showToast(d.message || "Bot token verified & connecting!");
-          setTimeout(loadStatus, 1500);
+          lastBotState = "connecting";
+          showToast(d.message || "Bot token verified & saved!");
+          await loadStatus();
         } else {
           showToast(d.error || "Invalid token.");
         }
@@ -686,38 +964,54 @@
       }
     }
 
-    function findChannelLabel(cid) {
+    function findChannelMeta(cid) {
       for (const g of guildsCache) {
         const ch = (g.channels || []).find(c => c.id === cid);
-        if (ch) return `${g.name} / #${ch.name}`;
+        if (ch) return { label: `${g.name} / #${ch.name}`, found: true, canEmbed: ch.can_embed !== false };
       }
-      return `Channel ${cid}`;
+      return { label: `Inaccessible Channel (${cid})`, found: false, canEmbed: true };
     }
 
     function renderSelectedChannels() {
       const box = document.getElementById("selectedChannelsBox");
       if (!selectedChannelIds.length) {
-        box.innerHTML = '<span class="hint">No channels selected yet.</span>';
+        box.innerHTML = '<span class="text-xs text-ink-subtle">No alert channels saved yet. Pick a server &amp; channel above and click Add channel.</span>';
         return;
       }
-      box.innerHTML = selectedChannelIds.map(cid => `
-        <span class="chip">
-          ${esc(findChannelLabel(cid))}
-          <button type="button" title="Remove channel" onclick="removeSelectedChannel('${esc(cid)}')">×</button>
-        </span>
-      `).join("");
+      box.innerHTML = selectedChannelIds.map(cid => {
+        const meta = findChannelMeta(cid);
+        const cls = meta.found
+          ? "bg-surface-2 border-line-strong text-ink"
+          : "bg-surface-2 border-warn/50 text-warn";
+        const warn = (meta.found && !meta.canEmbed) ? " ⚠️" : "";
+        return `
+          <span class="inline-flex items-center gap-1 pl-2.5 pr-1.5 py-1 rounded-full text-xs font-medium border ${cls}" title="${meta.found ? "Saved in .env" : "Bot cannot access this channel anymore"}">
+            ${esc(meta.label)}${warn}
+            <button type="button" title="Remove channel" onclick="removeSelectedChannel('${esc(cid)}')" class="px-1 text-ink-subtle hover:text-danger transition-colors leading-none text-sm">×</button>
+          </span>
+        `;
+      }).join("");
     }
 
-    async function loadChannels() {
+    async function loadChannels(manual = false) {
       const sSel = document.getElementById("serverSelect");
       const cSel = document.getElementById("channelSelect");
       const btn = document.getElementById("btnAddChannel");
+      const reloadBtn = document.getElementById("btnReloadChannels");
       const hint = document.getElementById("channelHint");
+      const prevGuild = sSel.value;
+
+      if (manual) {
+        reloadBtn.disabled = true;
+        reloadBtn.textContent = "Loading...";
+      }
       try {
         const r = await fetch("/api/channels");
+        if (r.status === 401) { window.location.reload(); return; }
         const d = await r.json();
         if (!d.ok) {
           sSel.disabled = true; cSel.disabled = true; btn.disabled = true;
+          hint.className = "text-xs text-ink-subtle";
           hint.textContent = d.error || "Connect bot first.";
           return;
         }
@@ -727,20 +1021,36 @@
           : (d.selected_channel_id ? [d.selected_channel_id] : []);
 
         if (!guildsCache.length) {
-          sSel.innerHTML = '<option value="">Bot is not in any servers</option>';
+          sSel.innerHTML = '<option value="">Bot is not in any servers yet</option>';
+          cSel.innerHTML = '<option value="">—</option>';
           sSel.disabled = true; cSel.disabled = true; btn.disabled = true;
-          hint.textContent = "Invite your bot to a Discord server first.";
+          hint.className = "text-xs text-warn";
+          hint.textContent = "Click 'Invite bot' above to add your bot to a Discord server, then click Reload.";
           renderSelectedChannels();
           return;
         }
 
-        sSel.innerHTML = guildsCache.map(g => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join("");
+        sSel.innerHTML = guildsCache.map(g => {
+          const count = (g.channels || []).length;
+          return `<option value="${esc(g.id)}" class="bg-surface">${esc(g.name)} (${count} ch)</option>`;
+        }).join("");
+        if (prevGuild && guildsCache.some(g => g.id === prevGuild)) {
+          sSel.value = prevGuild;
+        }
         sSel.disabled = false;
         onServerChange();
         renderSelectedChannels();
-        hint.textContent = "Add channels from any server the bot is in.";
+        if (manual) {
+          showToast(`Loaded ${guildsCache.length} server${guildsCache.length === 1 ? "" : "s"}.`);
+        }
       } catch (err) {
-        hint.textContent = "Failed to load channels.";
+        hint.className = "text-xs text-warn";
+        hint.textContent = "Failed to load servers & channels. Click Reload to retry.";
+      } finally {
+        if (manual) {
+          reloadBtn.disabled = false;
+          reloadBtn.textContent = "Reload";
+        }
       }
     }
 
@@ -748,18 +1058,39 @@
       const gid = document.getElementById("serverSelect").value;
       const cSel = document.getElementById("channelSelect");
       const btn = document.getElementById("btnAddChannel");
+      const hint = document.getElementById("channelHint");
       const guild = guildsCache.find(g => g.id === gid);
       if (!guild || !guild.channels.length) {
         cSel.innerHTML = '<option value="">No sendable text channels</option>';
         cSel.disabled = true; btn.disabled = true;
+        hint.className = "text-xs text-warn";
+        hint.textContent = "Give your bot View Channel & Send Messages permission in at least one text channel.";
         return;
       }
       cSel.innerHTML = guild.channels.map(c => {
-        const label = c.category ? `#${c.name} (${c.category})` : `#${c.name}`;
-        return `<option value="${esc(c.id)}">${esc(label)}</option>`;
+        const prefix = c.is_announcement ? "📢 " : "#";
+        const cat = c.category ? ` (${c.category})` : "";
+        const warn = c.can_embed === false ? " ⚠️ no Embed Links" : "";
+        return `<option value="${esc(c.id)}" class="bg-surface">${esc(prefix + c.name + cat + warn)}</option>`;
       }).join("");
       cSel.disabled = false;
       btn.disabled = false;
+      onChannelChange();
+    }
+
+    function onChannelChange() {
+      const gid = document.getElementById("serverSelect").value;
+      const cid = document.getElementById("channelSelect").value;
+      const hint = document.getElementById("channelHint");
+      const guild = guildsCache.find(g => g.id === gid);
+      const ch = guild?.channels?.find(c => c.id === cid);
+      if (ch && ch.can_embed === false) {
+        hint.className = "text-xs text-warn";
+        hint.textContent = "Warning: Bot lacks 'Embed Links' permission in this channel — grant it in Discord.";
+      } else {
+        hint.className = "text-xs text-ink-subtle";
+        hint.textContent = "Saved automatically to .env — add channels from any server the bot is in.";
+      }
     }
 
     async function persistChannels(nextIds) {
@@ -771,6 +1102,7 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ channel_ids: nextIds }),
         });
+        if (r.status === 401) { window.location.reload(); return; }
         const d = await r.json();
         showToast(d.message || d.error || "Done");
         if (d.ok) {
@@ -789,7 +1121,7 @@
       const cid = document.getElementById("channelSelect").value;
       if (!cid) return;
       if (selectedChannelIds.includes(cid)) {
-        showToast("That channel is already selected.");
+        showToast("That channel is already saved.");
         return;
       }
       await persistChannels([...selectedChannelIds, cid]);
@@ -799,18 +1131,40 @@
       await persistChannels(selectedChannelIds.filter(id => id !== cid));
     }
 
+    function renderMenuSales() {
+      const box = document.getElementById("menuSalesList");
+      if (!box) return;
+      if (!allDeals.length) {
+        box.innerHTML = '<div class="px-2 py-3 text-xs text-ink-subtle">No active deals loaded.</div>';
+        return;
+      }
+      box.innerHTML = allDeals.map(d => `
+        <a href="${esc(d.url)}" target="_blank" rel="noopener"
+          class="flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-surface border border-transparent hover:border-line transition-colors group">
+          <span class="shrink-0 px-1.5 py-0.5 rounded bg-white text-black font-mono font-bold text-[10px] leading-tight">-${esc(d.discount_percent)}%</span>
+          <div class="min-w-0 flex-1">
+            <div class="text-xs text-ink group-hover:text-white truncate font-medium leading-snug">${esc(d.name)}</div>
+            <div class="text-[10.5px] text-ink-subtle truncate">${esc(d.final_price || "")}${d.duration ? ` · ${esc(d.duration)}` : ""}</div>
+          </div>
+        </a>
+      `).join("");
+    }
+
     async function loadDeals() {
       const btn = document.getElementById("btnLoadDeals");
       btn.disabled = true;
       btn.textContent = "Fetching...";
       try {
         const r = await fetch("/api/deals?limit=50");
+        if (r.status === 401) { window.location.reload(); return; }
         const d = await r.json();
         if (d.ok) {
           allDeals = d.deals || [];
           renderDeals();
+          renderMenuSales();
           document.getElementById("dealsCount").textContent =
             `${allDeals.length} of ${(d.catalog_total || allDeals.length).toLocaleString()}`;
+          document.getElementById("navDealsCount").textContent = `${allDeals.length}`;
         } else {
           showToast("Failed to fetch deals: " + (d.error || "Unknown error"));
         }
@@ -827,20 +1181,21 @@
       const filtered = q ? allDeals.filter(d => (d.name || "").toLowerCase().includes(q)) : allDeals;
       const grid = document.getElementById("dealsGrid");
       if (!filtered.length) {
-        grid.innerHTML = '<p class="empty">No matching deals found.</p>';
+        grid.innerHTML = '<p class="text-xs text-ink-subtle col-span-full py-4">No matching deals found.</p>';
         return;
       }
       grid.innerHTML = filtered.map(d => `
-        <a class="deal-card" href="${esc(d.url)}" target="_blank" rel="noopener">
-          ${d.header_image ? `<img class="deal-img" src="${esc(d.header_image)}" alt="${esc(d.name)}" loading="lazy" />` : ""}
-          <div class="deal-body">
-            ${d.tag ? `<div class="deal-tag">${esc(String(d.tag).replace(/^[^\w]+/u, "").trim())}</div>` : ""}
-            <div class="deal-title">${esc(d.name)}</div>
-            ${d.duration ? `<div class="deal-dur">${esc(d.duration)} left</div>` : ""}
-            <div class="deal-price-row">
-              <span class="discount-badge">-${esc(d.discount_percent)}%</span>
-              ${d.original_price ? `<span class="price-orig">${esc(d.original_price)}</span>` : ""}
-              ${d.final_price ? `<span class="price-final">${esc(d.final_price)}</span>` : ""}
+        <a href="${esc(d.url)}" target="_blank" rel="noopener"
+          class="deal-card-perf group bg-black border border-line hover:border-[#3a3a3a] rounded-xl overflow-hidden flex flex-col transition-colors">
+          ${d.header_image ? `<img src="${esc(d.header_image)}" alt="${esc(d.name)}" loading="lazy" decoding="async" class="w-full aspect-[460/215] object-cover bg-surface-2 block saturate-[0.85] group-hover:saturate-100 transition-[filter] duration-200" />` : ""}
+          <div class="p-3.5 flex flex-col gap-1 flex-1">
+            ${d.tag ? `<div class="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">${esc(String(d.tag).replace(/^[^\w]+/u, "").trim())}</div>` : ""}
+            <div class="text-[13px] font-medium text-ink group-hover:text-white leading-snug line-clamp-2">${esc(d.name)}</div>
+            ${d.duration ? `<div class="text-[11px] text-ink-subtle">${esc(d.duration)} left</div>` : ""}
+            <div class="flex items-center gap-2 mt-auto pt-2.5">
+              <span class="bg-white text-black font-bold font-mono text-[11px] px-1.5 py-0.5 rounded">-${esc(d.discount_percent)}%</span>
+              ${d.original_price ? `<span class="text-ink-subtle line-through text-xs">${esc(d.original_price)}</span>` : ""}
+              ${d.final_price ? `<span class="text-white font-semibold text-[13px] ml-auto">${esc(d.final_price)}</span>` : ""}
             </div>
           </div>
         </a>
@@ -851,6 +1206,7 @@
       if (btn) btn.disabled = true;
       try {
         const r = await fetch(url, { method: "POST" });
+        if (r.status === 401) { window.location.reload(); return; }
         const d = await r.json();
         showToast(d.message || d.error || "Done");
         await loadStatus();
@@ -862,7 +1218,7 @@
     }
 
     async function confirmRevert(btn) {
-      if (!confirm("Delete ALL bot messages in your Discord alert channel and reset the seen cache?")) return;
+      if (!confirm("Delete ALL bot messages in your Discord alert channel(s) and reset the seen cache?")) return;
       await runAction("/api/actions/revert", btn);
     }
 
@@ -873,6 +1229,7 @@
         min_discount: Number(document.getElementById("cfgMin").value),
         max_per_check: Number(document.getElementById("cfgMax").value),
         check_minutes: Number(document.getElementById("cfgInterval").value),
+        expire_fallback_hours: Number(document.getElementById("cfgExpireHours").value),
       };
       try {
         const r = await fetch("/api/settings", {
@@ -880,6 +1237,7 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
         });
+        if (r.status === 401) { window.location.reload(); return; }
         const d = await r.json();
         showToast(d.message || d.error || "Saved");
         settingsLoaded = false;
@@ -892,9 +1250,9 @@
     (async () => {
       const ok = await initAuth();
       if (ok) {
+        setupScrollSpy();
         await loadStatus();
         loadDeals();
-        setInterval(loadStatus, 6000);
       }
     })();
   </script>

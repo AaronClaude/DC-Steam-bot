@@ -1,39 +1,36 @@
 # Steam Sale Discord Bot
 
-Discord bot that tracks live Steam deals across the full Steam catalog, announces seasonal sales, supports per-user game watchlists with live Steam autocomplete, auto-removes expired deals, and includes an interactive CLI dashboard.
+Discord bot + Web Dashboard that tracks live Steam deals across the full Steam catalog, announces seasonal sales, supports per-user game watchlists with live Steam autocomplete, auto-removes expired deals, and persists all settings to `.env`.
 
-## Setup on a New Computer
+## Quick Start on Any Laptop / Desktop (Windows, macOS, Linux)
 
-1. **Clone the repository**
-   ```bash
-   git clone <your-repo-url>
-   cd <repo-folder>
-   ```
+No manual `.env` editing required — everything is configured and saved directly in the browser!
 
-2. **Configure `.env`**
-   - Copy `.env.example` to `.env` (or double-click `start_bot.bat` once to auto-create `.env`).
-   - Open `.env` and fill in your `DISCORD_TOKEN` and `CHANNEL_ID`.
-   - *(Optional)* Adjust `STEAM_COUNTRY`, `MIN_DISCOUNT`, `CHECK_INTERVAL_MINUTES`, and `MAX_DEALS_PER_CHECK`.
-
-3. **Run the bot**
-   - **Web Dashboard + Bot (Recommended — Windows)**: Double-click `start_web.bat` (opens `http://localhost:8080` and runs the Discord bot).
-   - **Terminal CLI + Bot (Windows)**: Double-click `start_bot.bat`.
-   - **Linux / macOS**:
+1. **Install Python 3.10+** (if not already installed): [python.org/downloads](https://www.python.org/downloads/) *(on Windows, check "Add Python to PATH")*.
+2. **Run the launcher**:
+   - **Windows**: Double-click `start_web.bat` (or `start_bot.bat`) — automatically creates `.venv`, installs packages, and opens `http://localhost:8080`.
+   - **macOS / Linux**:
      ```bash
-     pip install -r requirements.txt
-     python web_app.py   # Web Dashboard + Bot on http://localhost:8080
-     # or: python bot.py # Terminal CLI + Bot
+     chmod +x start.sh
+     ./start.sh
      ```
+3. **Authorize with Discord** (required before entering the dashboard):
+   - On first run on a new computer, the login screen asks for your **Discord Client ID** & **OAuth2 Client Secret** (from [Discord Developer Portal](https://discord.com/developers/applications) → your app → **OAuth2**; add `http://localhost:8080/auth/callback` under **Redirects**).
+   - Click **Save & Enable Discord Login**, then **Authorize & Continue with Discord**.
+   - The first Discord account that signs in is automatically locked in as the dashboard owner (`ALLOWED_DISCORD_IDS`).
+4. **Add Bot Token & Pick Servers/Channels**:
+   - Paste your **Discord Bot Token** → click **Verify & Connect** (automatically saved to `.env`).
+   - Pick any **Server** and **Text Channel** (you can add multiple channels across multiple servers) → saved automatically to `.env`.
+   - Click **Send test alert** to confirm the bot can post embeds!
 
-## Publish Online (Render / Railway / Fly.io)
-1. Push this repo to GitHub (`.env` is gitignored automatically).
-2. Connect the repo as a **Web Service** on [Render](https://render.com), [Railway](https://railway.app), or [Fly.io](https://fly.io) — `Procfile` and `Dockerfile` are already included.
-3. Set environment variables in your host's dashboard:
-   - `DISCORD_CLIENT_ID` & `DISCORD_CLIENT_SECRET` *(enables **Sign in with Discord** OAuth2 login; add `https://your-site/auth/callback` as a Redirect URI in Discord Developer Portal → OAuth2)*
-   - `ALLOWED_DISCORD_IDS` *(recommended: your Discord User ID so only you are authorized)*
-   - `DISCORD_TOKEN` & `CHANNEL_ID` *(optional upfront — you can also paste your Bot Token and select your Server/Channel directly inside the Web Dashboard after logging in!)*
+## Run 24/7 in the Cloud (Railway / Fly.io / Render / VPS)
+1. Push this repo to GitHub (`.env` and runtime JSON files are gitignored automatically).
+2. Deploy using the included `Dockerfile` or `Procfile` as a persistent service (see recommendations for always-on hosts vs free-tier sleep limits).
+3. Set environment variables in your host:
+   - `DISCORD_CLIENT_ID` & `DISCORD_CLIENT_SECRET` *(add `https://your-domain/auth/callback` as a Redirect URI in Discord Developer Portal → OAuth2)*
+   - `ALLOWED_DISCORD_IDS` *(your Discord User ID so only you can access the dashboard)*
+   - `DISCORD_TOKEN` & `CHANNEL_IDS` *(optional upfront — you can also set them inside the Web Dashboard after signing in; note that ephemeral cloud filesystems reset `.env` on redeploy unless you attach a persistent volume or set env vars in the host UI)*
    - *(Optional)* `STEAM_COUNTRY`, `MIN_DISCOUNT`, `MAX_DEALS_PER_CHECK`, `CHECK_INTERVAL_MINUTES`, `SESSION_SECRET`
-4. Open your published URL anytime to sign in with Discord, paste/verify your bot token, pick your server & channel, browse live Steam deals, trigger **Check & Post Now**, or **Revert All Messages**.
 
 ## Discord Slash Commands
 - `/deals` — Browse up to 50 live Steam deals with `◀ Prev` / `Next ▶` buttons
@@ -43,9 +40,6 @@ Discord bot that tracks live Steam deals across the full Steam catalog, announce
 - `/watchlist` — View your watched Steam games
 - `/revert` — Instantly delete all bot messages in the alert channel *(Manage Messages)*
 - `/help` — Show all bot commands
-
-## CLI Commands
-Type in the bot terminal: `status` (`s`), `check` (`c`), `deals` (`d`), `revert` (`r`), `help` (`h`), `quit` (`q`).
 
 ## Technical Context
 See [CONTEXT.md](CONTEXT.md) for the full architecture, Steam API details, JSON schemas, and design guardrails.

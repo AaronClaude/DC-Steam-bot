@@ -1,26 +1,64 @@
 @echo off
+setlocal EnableDelayedExpansion
 cd /d "%~dp0"
 title Steam Sale Bot
 
-where python >nul 2>&1
-if errorlevel 1 (
-    echo [ERROR] Python is not installed or not in PATH.
-    echo Download Python 3.10+ from https://www.python.org/downloads/ and check "Add Python to PATH".
+REM 1. Find a working Python 3 interpreter
+set "PY_CMD="
+py -3 --version >nul 2>&1
+if not errorlevel 1 (
+    set "PY_CMD=py -3"
+) else (
+    python --version >nul 2>&1
+    if not errorlevel 1 (
+        set "PY_CMD=python"
+    ) else (
+        python3 --version >nul 2>&1
+        if not errorlevel 1 (
+            set "PY_CMD=python3"
+        )
+    )
+)
+
+if not defined PY_CMD (
+    echo [ERROR] Python 3.10+ is not installed or not in PATH.
+    echo Download Python from https://www.python.org/downloads/ and check "Add Python to PATH".
     pause
     exit /b 1
 )
 
-python -c "import discord, aiohttp, dotenv" >nul 2>&1
+REM 2. Auto-create .env from .env.example on a fresh laptop
+if not exist ".env" (
+    if exist ".env.example" (
+        copy /Y ".env.example" ".env" >nul
+        echo Created .env from .env.example.
+    )
+)
+
+REM 3. Create or reuse local .venv
+set "RUN_PY=%PY_CMD%"
+if not exist ".venv\Scripts\python.exe" (
+    echo Creating local virtual environment ^(.venv^)...
+    %PY_CMD% -m venv .venv >nul 2>&1
+)
+if exist ".venv\Scripts\python.exe" (
+    set "RUN_PY=.venv\Scripts\python.exe"
+)
+
+REM 4. Auto-install required packages if missing
+%RUN_PY% -c "import discord, aiohttp, dotenv" >nul 2>&1
 if errorlevel 1 (
     echo Installing required packages from requirements.txt...
-    python -m pip install -r requirements.txt
+    %RUN_PY% -m pip install --upgrade pip >nul 2>&1
+    %RUN_PY% -m pip install -r requirements.txt
     if errorlevel 1 (
-        echo [ERROR] Failed to install dependencies.
+        echo [ERROR] Failed to install dependencies. Check your internet connection and try again.
         pause
         exit /b 1
     )
 )
 
-python bot.py
+echo Starting Steam Sale Bot...
+%RUN_PY% bot.py
 echo.
 pause

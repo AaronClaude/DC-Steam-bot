@@ -21,9 +21,13 @@ ENV_EXAMPLE = BASE / ".env.example"
 if ENV_FILE.exists():
     load_dotenv(ENV_FILE)
 
+PLACEHOLDER_TOKENS = {"paste-your-bot-token-here", "your-bot-token-here"}
+PLACEHOLDER_CHANNEL_IDS = {0, 123456789012345678}
+
 TOKEN = os.getenv("DISCORD_TOKEN", "").strip()
-if TOKEN == "paste-your-bot-token-here":
+if TOKEN in PLACEHOLDER_TOKENS:
     TOKEN = ""
+
 
 def parse_channel_ids(raw: str) -> list[int]:
     ids: list[int] = []
@@ -31,7 +35,7 @@ def parse_channel_ids(raw: str) -> list[int]:
         s = part.strip()
         if s.isdigit():
             cid = int(s)
-            if cid not in ids:
+            if cid not in PLACEHOLDER_CHANNEL_IDS and cid not in ids:
                 ids.append(cid)
     return ids
 
@@ -39,10 +43,28 @@ def parse_channel_ids(raw: str) -> list[int]:
 _raw_channels = os.getenv("CHANNEL_IDS", "").strip() or os.getenv("CHANNEL_ID", "").strip()
 CHANNEL_IDS: list[int] = parse_channel_ids(_raw_channels)
 CHANNEL_ID: int = CHANNEL_IDS[0] if CHANNEL_IDS else 0
-COUNTRY = os.getenv("STEAM_COUNTRY", "PH")              # store region (prices/currency)
-MIN_DISCOUNT = int(os.getenv("MIN_DISCOUNT", "50"))     # only post deals >= this %
-CHECK_MINUTES = float(os.getenv("CHECK_INTERVAL_MINUTES", "30"))
-MAX_PER_CHECK = int(os.getenv("MAX_DEALS_PER_CHECK", "50"))
+COUNTRY = os.getenv("STEAM_COUNTRY", "PH").strip().upper() or "PH"  # store region (prices/currency)
+try:
+    MIN_DISCOUNT = int(os.getenv("MIN_DISCOUNT", "50"))             # only post deals >= this %
+except ValueError:
+    MIN_DISCOUNT = 50
+try:
+    CHECK_MINUTES = float(os.getenv("CHECK_INTERVAL_MINUTES", "30"))
+except ValueError:
+    CHECK_MINUTES = 30.0
+try:
+    MAX_PER_CHECK = int(os.getenv("MAX_DEALS_PER_CHECK", "50"))
+except ValueError:
+    MAX_PER_CHECK = 50
+try:
+    EXPIRE_FALLBACK_HOURS = max(1, min(720, int(os.getenv("EXPIRE_FALLBACK_HOURS", "72"))))
+except ValueError:
+    EXPIRE_FALLBACK_HOURS = 72
+
+
+def make_http_session() -> aiohttp.ClientSession:
+    """Create an aiohttp ClientSession with Happy Eyeballs enabled to avoid dead-IP SYN hangs."""
+    return aiohttp.ClientSession(connector=aiohttp.TCPConnector(happy_eyeballs_delay=0.25))
 
 
 def set_target_channels(ids: list[int]) -> list[int]:
@@ -50,7 +72,7 @@ def set_target_channels(ids: list[int]) -> list[int]:
     dedup: list[int] = []
     for cid in ids:
         cid_int = int(cid)
-        if cid_int > 0 and cid_int not in dedup:
+        if cid_int > 0 and cid_int not in PLACEHOLDER_CHANNEL_IDS and cid_int not in dedup:
             dedup.append(cid_int)
     CHANNEL_IDS = dedup
     CHANNEL_ID = dedup[0] if dedup else 0
@@ -59,6 +81,7 @@ def set_target_channels(ids: list[int]) -> list[int]:
 
 def save_env_var(key: str, value: str) -> None:
     """Update or append KEY=value in .env safely without disturbing other entries."""
+    clean_value = str(value).replace("\r", "").replace("\n", "").strip()
     lines: list[str] = []
     if ENV_FILE.exists():
         lines = ENV_FILE.read_text(encoding="utf-8").splitlines()
@@ -70,17 +93,26 @@ def save_env_var(key: str, value: str) -> None:
     new_lines: list[str] = []
     for line in lines:
         if line.strip().startswith(prefix):
-            new_lines.append(f"{key}={value}")
+            new_lines.append(f"{key}={clean_value}")
             updated = True
         else:
             new_lines.append(line)
     if not updated:
-        new_lines.append(f"{key}={value}")
+        new_lines.append(f"{key}={clean_value}")
 
+    content = "\n".join(new_lines) + "\n"
     tmp = ENV_FILE.with_suffix(".env.tmp")
-    tmp.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
-    os.replace(tmp, ENV_FILE)
-    os.environ[key] = value
+    tmp.write_text(content, encoding="utf-8")
+    try:
+        os.replace(tmp, ENV_FILE)
+    except PermissionError:
+        # Windows antivirus / file indexer fallback
+        ENV_FILE.write_text(content, encoding="utf-8")
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+    os.environ[key] = clean_value
 
 STEAM_URL = "https://store.steampowered.com/api/featuredcategories"
 STEAM_QUERY_URL = "https://api.steampowered.com/IStoreQueryService/Query/v1/"
@@ -168,8 +200,9 @@ def deal_seen_key(item: dict) -> str:
 
 
 def prune_seen(seen: set[str], now: datetime) -> int:
-    """Remove expired deal:* and watch:* entries whose expiration day has passed."""
+    """Remove expired deal:*, watch:*, and ended seasonal sale entries from seen_deals.json."""
     today_day = int(now.timestamp()) // 86400
+    ended_sale_ids = {s["id"] for s in load_sales() if s["end"] <= now}
     expired: list[str] = []
     for key in seen:
         # Support both legacy keys (deal:0:id:day) and per-channel keys (ch:cid:deal:0:id:day)
@@ -184,6 +217,8 @@ def prune_seen(seen: set[str], now: datetime) -> int:
         elif len(parts) == 3 and parts[0] == "watch" and parts[2].isdigit():
             if int(parts[2]) < today_day:
                 expired.append(key)
+        elif len(parts) == 2 and parts[1] in ("announced", "ending") and parts[0] in ended_sale_ids:
+            expired.append(key)
     for key in expired:
         seen.discard(key)
     return len(expired)
@@ -401,7 +436,7 @@ async def fetch_deals(limit: int | None = None) -> list[dict]:
     fetch_limit = max(limit or MAX_PER_CHECK, 50)
     params = {"cc": COUNTRY, "l": "english"}
     try:
-        async with aiohttp.ClientSession() as session:
+        async with make_http_session() as session:
             # 1) Full Steam catalog search (thousands of active sales)
             query_items, catalog_total = await _fetch_store_query(session, limit=fetch_limit)
 
@@ -484,7 +519,7 @@ async def search_steam_games(query: str, limit: int = 10, timeout: float = 2.5) 
     m = re.search(r"/app/(\d+)", term)
     appid = m.group(1) if m else (term if term.isdigit() else None)
 
-    async with aiohttp.ClientSession() as session:
+    async with make_http_session() as session:
         if appid:
             async with session.get(
                 STEAM_APPDETAILS_URL,
@@ -547,7 +582,7 @@ async def fetch_watchlist_prices(appids: list[str]) -> dict[str, dict]:
     if not appids:
         return {}
     results: dict[str, dict] = {}
-    async with aiohttp.ClientSession() as session:
+    async with make_http_session() as session:
         for i in range(0, len(appids), 25):
             chunk = appids[i : i + 25]
             async with session.get(
@@ -701,22 +736,46 @@ async def safe_send(
         record_sent_message(msg.id, channel_id=getattr(channel, "id", None), expires_at=expires_at)
         return msg
     except discord.Forbidden:
-        log.error("Missing access to channel %s. Check the bot's permissions.", getattr(channel, "id", CHANNEL_ID))
+        log.error(
+            "Missing permission in channel %s. Ensure the bot has View Channel, Send Messages, and Embed Links.",
+            getattr(channel, "id", CHANNEL_ID),
+        )
     except discord.HTTPException:
         log.exception("Failed to send message")
     return None
 
 
-async def _delete_message_objects(channel, messages: list) -> tuple[int, int]:
-    """Delete messages using bulk delete (<14d) with concurrent individual fallback."""
+_EMBED_END_TS_RE = re.compile(r"ends\s+<t:(\d+):F>")
+
+
+def _is_sale_alert_embed(embed: discord.Embed) -> bool:
+    footer_text = (embed.footer.text or "").strip() if embed.footer else ""
+    if footer_text == "Steam Sale Alert":
+        return True
+    if embed.url == "https://store.steampowered.com/specials":
+        return True
+    return False
+
+
+def _embed_expiration_ts(embed: discord.Embed, created_at: datetime) -> int:
+    desc = embed.description or ""
+    m = _EMBED_END_TS_RE.search(desc)
+    if m:
+        return int(m.group(1))
+    return int(created_at.timestamp()) + int(EXPIRE_FALLBACK_HOURS * 3600)
+
+
+async def _delete_message_objects_detailed(channel, messages: list) -> tuple[set[int], set[int]]:
+    """Delete messages using bulk delete (<14d) with concurrent fallback. Returns (deleted_ids, failed_ids)."""
     if not messages:
-        return 0, 0
+        return set(), set()
 
     cutoff = datetime.now(timezone.utc) - timedelta(days=14) + timedelta(minutes=5)
     bulk_msgs = [m for m in messages if m.created_at > cutoff]
     old_msgs = [m for m in messages if m.created_at <= cutoff]
 
-    deleted = 0
+    deleted_ids: set[int] = set()
+    failed_ids: set[int] = set()
     remaining: list = list(old_msgs)
 
     if len(bulk_msgs) >= 2 and hasattr(channel, "delete_messages"):
@@ -724,28 +783,36 @@ async def _delete_message_objects(channel, messages: list) -> tuple[int, int]:
             chunk = bulk_msgs[i : i + 100]
             try:
                 await channel.delete_messages(chunk)
-                deleted += len(chunk)
+                deleted_ids.update(m.id for m in chunk)
             except discord.HTTPException:
                 remaining.extend(chunk)
     else:
         remaining.extend(bulk_msgs)
 
-    failed = 0
     if remaining:
-        async def _del_one(m) -> bool:
+        async def _del_one(m) -> tuple[int, bool]:
             try:
                 await m.delete()
-                return True
+                return m.id, True
             except discord.NotFound:
-                return True
+                return m.id, True
             except discord.HTTPException:
-                return False
+                return m.id, False
 
         results = await asyncio.gather(*(_del_one(m) for m in remaining))
-        deleted += sum(1 for ok in results if ok)
-        failed = sum(1 for ok in results if not ok)
+        for mid, ok in results:
+            if ok:
+                deleted_ids.add(mid)
+            else:
+                failed_ids.add(mid)
 
-    return deleted, failed
+    return deleted_ids, failed_ids
+
+
+async def _delete_message_objects(channel, messages: list) -> tuple[int, int]:
+    """Delete messages using bulk delete (<14d) with concurrent individual fallback."""
+    deleted_ids, failed_ids = await _delete_message_objects_detailed(channel, messages)
+    return len(deleted_ids), len(failed_ids)
 
 
 async def _resolve_channel(cid: int):
@@ -757,37 +824,113 @@ async def _resolve_channel(cid: int):
 
 
 async def cleanup_expired_messages(now: datetime) -> int:
-    """Auto-remove tracked deal messages whose discount_expiration has passed across all channels."""
+    """
+    Auto-remove or trim expired sale posts across all target channels:
+    1) Scans recent bot sale messages in Discord so even untracked / older posts expire reliably.
+       - If all embeds in a batch have expired (or aged past EXPIRE_FALLBACK_HOURS), deletes the message.
+       - If only some embeds in a batch expired, edits the message to remove the expired ones immediately.
+    2) Deletes any older tracked messages in sent_messages.json whose expires_at <= now.
+    3) Keeps failed deletions in sent_messages.json so they retry automatically on the next cycle.
+    """
     now_ts = int(now.timestamp())
     records = load_sent_records()
-    expired = [r for r in records if isinstance(r.get("expires_at"), int) and r["expires_at"] <= now_ts]
-    if not expired:
+    records_by_id: dict[int, dict] = {r["id"]: dict(r) for r in records}
+
+    channel_ids: set[int] = set(CHANNEL_IDS)
+    for rec in records:
+        cid = rec.get("channel_id")
+        if cid:
+            channel_ids.add(int(cid))
+
+    if not channel_ids:
         return 0
 
-    by_channel: dict[int, list[dict]] = {}
-    for rec in expired:
-        cid = rec.get("channel_id") or CHANNEL_ID
-        if cid:
-            by_channel.setdefault(int(cid), []).append(rec)
-
     total_deleted = 0
+    total_trimmed = 0
     total_failed = 0
-    for cid, recs in by_channel.items():
+    handled_ids: set[int] = set()
+
+    for cid in sorted(channel_ids):
         channel = await _resolve_channel(cid)
         if channel is None:
             continue
-        partials = [channel.get_partial_message(r["id"]) for r in recs]
-        d, f = await _delete_message_objects(channel, partials)
-        total_deleted += d
-        total_failed += f
 
-    expired_ids = {r["id"] for r in expired}
-    kept = [r for r in records if r["id"] not in expired_ids]
-    save_sent_records(kept)
+        to_delete: dict[int, discord.Message | discord.PartialMessage] = {}
 
-    if total_deleted or total_failed:
-        log.info("Auto-removed %d expired deal message(s) (failed: %d).", total_deleted, total_failed)
-    return total_deleted
+        # 1) Inspect recent bot sale messages in the channel directly
+        if bot.user is not None:
+            try:
+                async for msg in channel.history(limit=100):
+                    if msg.author.id != bot.user.id:
+                        continue
+                    # Skip slash-command replies (e.g., /deals, /help)
+                    if getattr(msg, "interaction_metadata", None) is not None or getattr(msg, "interaction", None) is not None:
+                        continue
+                    if not msg.embeds or not any(_is_sale_alert_embed(e) for e in msg.embeds):
+                        continue
+
+                    active_embeds: list[discord.Embed] = []
+                    active_exps: list[int] = []
+                    expired_count = 0
+                    for emb in msg.embeds:
+                        if not _is_sale_alert_embed(emb):
+                            active_embeds.append(emb)
+                            continue
+                        exp_ts = _embed_expiration_ts(emb, msg.created_at)
+                        if exp_ts <= now_ts:
+                            expired_count += 1
+                        else:
+                            active_embeds.append(emb)
+                            active_exps.append(exp_ts)
+
+                    if expired_count == 0:
+                        continue
+
+                    handled_ids.add(msg.id)
+                    if not active_embeds:
+                        to_delete[msg.id] = msg
+                    else:
+                        # Trim expired deals out of a multi-embed batch while keeping active deals live
+                        try:
+                            await msg.edit(embeds=active_embeds)
+                            total_trimmed += 1
+                            next_exp = min(active_exps) if active_exps else (int(msg.created_at.timestamp()) + int(EXPIRE_FALLBACK_HOURS * 3600))
+                            records_by_id[msg.id] = {"id": msg.id, "channel_id": cid, "expires_at": next_exp}
+                        except discord.NotFound:
+                            records_by_id.pop(msg.id, None)
+                        except discord.HTTPException:
+                            total_failed += 1
+            except discord.HTTPException:
+                log.warning("Could not read history for channel %s during expiry check; using tracked IDs only.", cid)
+
+        # 2) Also delete any older tracked messages in sent_messages.json whose expires_at has passed
+        for mid, rec in list(records_by_id.items()):
+            if mid in handled_ids:
+                continue
+            rec_cid = rec.get("channel_id") or CHANNEL_ID
+            if rec_cid != cid:
+                continue
+            exp_val = rec.get("expires_at")
+            if isinstance(exp_val, int) and exp_val <= now_ts:
+                to_delete[mid] = channel.get_partial_message(mid)
+
+        if to_delete:
+            del_ids, fail_ids = await _delete_message_objects_detailed(channel, list(to_delete.values()))
+            total_deleted += len(del_ids)
+            total_failed += len(fail_ids)
+            for mid in del_ids:
+                records_by_id.pop(mid, None)
+
+    save_sent_records(list(records_by_id.values()))
+
+    if total_deleted or total_trimmed or total_failed:
+        log.info(
+            "Auto-cleaned expired sales: %d message(s) deleted, %d batch(es) trimmed (failed: %d).",
+            total_deleted,
+            total_trimmed,
+            total_failed,
+        )
+    return total_deleted + total_trimmed
 
 
 async def revert_all_messages(reset_seen: bool = True) -> tuple[int, int]:
@@ -845,9 +988,78 @@ class SteamBot(discord.Client):
         self._cli_task: asyncio.Task | None = None
         self._commands_synced = False
 
+    async def login(self, token: str) -> None:
+        # Enable Happy Eyeballs + bounded login timeout so dead/stalled Cloudflare IPs never hang login for 5 minutes
+        last_exc: Exception | None = None
+        for attempt in range(1, 4):
+            if (
+                self.http.connector is discord.utils.MISSING
+                or self.http.connector is None
+                or self.http.connector.closed
+            ):
+                self.http.connector = aiohttp.TCPConnector(limit=0, happy_eyeballs_delay=0.25)
+            try:
+                await asyncio.wait_for(super().login(token), timeout=8.0)
+                return
+            except (asyncio.TimeoutError, aiohttp.ClientError) as exc:
+                last_exc = exc
+                log.warning("Discord login attempt %d/3 stalled or failed (%s); retrying...", attempt, exc or "timeout")
+                try:
+                    await self.http.close()
+                except Exception:
+                    pass
+                self.http.connector = discord.utils.MISSING
+                if attempt < 3:
+                    await asyncio.sleep(0.5)
+        if last_exc is not None:
+            raise last_exc
+
     async def setup_hook(self):
         if not check_sales.is_running():
             check_sales.start()
+
+    async def on_ready(self):
+        if self.is_closed() or self is not bot:
+            return
+        log.info("Logged in as %s", self.user)
+        if not self._commands_synced:
+            try:
+                _ensure_canonical_commands(self.tree)
+                if self.guilds:
+                    for guild in list(self.guilds):
+                        if self.is_closed() or self is not bot:
+                            return
+                        self.tree.copy_global_to(guild=guild)
+                        synced = await self.tree.sync(guild=guild)
+                        log.info("Synced %d slash command(s) instantly to '%s'.", len(synced), guild.name)
+                    if self.is_closed() or self is not bot:
+                        return
+                    # Clear global commands on Discord to avoid duplicates, then restore them in memory
+                    self.tree.clear_commands(guild=None)
+                    await self.tree.sync()
+                    _ensure_canonical_commands(self.tree)
+                else:
+                    synced = await self.tree.sync()
+                    log.info("Synced %d global slash command(s).", len(synced))
+                self._commands_synced = True
+            except Exception:
+                if not self.is_closed() and self is bot:
+                    log.exception("Failed to sync slash commands")
+        if ENABLE_CLI and (self._cli_task is None or self._cli_task.done()):
+            self._cli_task = asyncio.create_task(cli_loop())
+
+    async def on_guild_join(self, guild: discord.Guild):
+        if self.is_closed() or self is not bot:
+            return
+        log.info("Joined new Discord server '%s' (%s). Syncing slash commands...", guild.name, guild.id)
+        try:
+            _ensure_canonical_commands(self.tree)
+            self.tree.copy_global_to(guild=guild)
+            synced = await self.tree.sync(guild=guild)
+            log.info("Synced %d slash command(s) to newly joined server '%s'.", len(synced), guild.name)
+        except Exception:
+            if not self.is_closed() and self is bot:
+                log.exception("Failed to sync slash commands to '%s'", guild.name)
 
 
 bot = SteamBot()
@@ -896,7 +1108,12 @@ async def check_watchlist(channels: list, seen: set[str], deals_by_id: dict[int,
             "header_image": f"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{aid}/header.jpg",
         }
         mentions = " ".join(f"<@{uid}>" for uid in info["users"])
-        msg_exp = int(exp_ts) if isinstance(exp_ts, (int, float)) and exp_ts > 0 else (int(sale["end"].timestamp()) if sale else None)
+        fallback_exp = int(now.timestamp()) + int(EXPIRE_FALLBACK_HOURS * 3600)
+        msg_exp = (
+            int(exp_ts)
+            if isinstance(exp_ts, (int, float)) and exp_ts > 0
+            else (int(sale["end"].timestamp()) if sale else fallback_exp)
+        )
         for ch in channels:
             watch_key = f"ch:{ch.id}:watch:{aid}:{exp_day}"
             legacy_key = f"watch:{aid}:{exp_day}"
@@ -908,8 +1125,7 @@ async def check_watchlist(channels: list, seen: set[str], deals_by_id: dict[int,
                 log.info("Pinged %d watcher(s) for %s (-%d%%) in #%s.", len(info["users"]), item["name"], pct, getattr(ch, "name", ch.id))
 
 
-@tasks.loop(minutes=CHECK_MINUTES)
-async def check_sales():
+async def _run_check_sales_cycle() -> None:
     if not CHANNEL_IDS:
         log.info("No target Discord channel selected yet. Pick one or more in the Web Dashboard.")
         return
@@ -967,12 +1183,17 @@ async def check_sales():
             continue
 
         batch = new_deals[: max(0, MAX_PER_CHECK)]
-        embed_queue: list[tuple[discord.Embed, str | None, int | None]] = []
+        fallback_exp = int(now.timestamp()) + int(EXPIRE_FALLBACK_HOURS * 3600)
+        embed_queue: list[tuple[discord.Embed, str | None, int]] = []
         if need_announce:
             embed_queue.append((sale_embed(sale, now=now), ann_key, int(sale["end"].timestamp())))
         for item in batch:
             exp_ts = item.get("discount_expiration")
-            item_exp = int(exp_ts) if isinstance(exp_ts, (int, float)) and exp_ts > 0 else (int(sale["end"].timestamp()) if sale else None)
+            item_exp = (
+                int(exp_ts)
+                if isinstance(exp_ts, (int, float)) and exp_ts > 0
+                else (int(sale["end"].timestamp()) if sale else fallback_exp)
+            )
             embed_queue.append((deal_embed(item, sale=sale, now=now), f"ch:{cid}:{deal_seen_key(item)}", item_exp))
 
         posted_deals = 0
@@ -980,7 +1201,8 @@ async def check_sales():
             chunk = embed_queue[i : i + 10]
             embeds = [e for e, _, _ in chunk]
             exps = [exp for _, _, exp in chunk]
-            chunk_exp = max(exps) if (exps and all(e is not None for e in exps)) else None
+            # Track earliest expiration in the batch so expired items are trimmed/deleted promptly
+            chunk_exp = min(exps) if exps else fallback_exp
             if await safe_send(channel, embeds=embeds, expires_at=chunk_exp):
                 for _, seen_key, _ in chunk:
                     if seen_key:
@@ -1023,9 +1245,27 @@ async def check_sales():
         await check_watchlist(channels, seen, deals_by_id, sale, now)
 
 
+@tasks.loop(minutes=CHECK_MINUTES)
+async def check_sales():
+    try:
+        await _run_check_sales_cycle()
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        log.exception("Unexpected error during scheduled check_sales cycle; will retry next interval.")
+
+
 @check_sales.before_loop
 async def before_check():
-    await bot.wait_until_ready()
+    # Wait safely until the current bot client is initialized and ready (avoids RuntimeError on reconnect)
+    while not bot.is_ready():
+        if bot.is_closed():
+            await asyncio.sleep(0.5)
+            continue
+        try:
+            await bot.wait_until_ready()
+        except RuntimeError:
+            await asyncio.sleep(0.5)
 
 
 # ---------- slash commands ----------
@@ -1235,6 +1475,36 @@ async def help_cmd(interaction: discord.Interaction):
     await interaction.response.send_message(embed=embed)
 
 
+# Snapshot all slash commands so reconnects and new guilds never lose commands
+CANONICAL_COMMANDS = list(bot.tree.get_commands())
+
+
+async def on_app_command_error(interaction: discord.Interaction, error: app_commands.AppCommandError) -> None:
+    if isinstance(error, app_commands.MissingPermissions):
+        msg = "You need the **Manage Messages** permission to use this command."
+    else:
+        log.exception("Slash command error in /%s", getattr(interaction.command, "name", "?"), exc_info=error)
+        msg = "Something went wrong while running that command. Please try again."
+    try:
+        if interaction.response.is_done():
+            await interaction.followup.send(msg, ephemeral=True)
+        else:
+            await interaction.response.send_message(msg, ephemeral=True)
+    except discord.HTTPException:
+        pass
+
+
+bot.tree.on_error = on_app_command_error
+
+
+def _ensure_canonical_commands(tree: app_commands.CommandTree) -> None:
+    existing = {c.name for c in tree.get_commands()}
+    for cmd in CANONICAL_COMMANDS:
+        if cmd.name not in existing:
+            tree.add_command(cmd)
+    tree.on_error = on_app_command_error
+
+
 # ---------- CLI UI ----------
 def print_cli_dashboard() -> None:
     now = datetime.now(timezone.utc)
@@ -1260,7 +1530,8 @@ def print_cli_dashboard() -> None:
     print("  STEAM SALE BOT — CLI DASHBOARD")
     print(line)
     print(f"  Bot User       : {bot.user}")
-    print(f"  Channel ID     : {CHANNEL_ID}")
+    ch_display = ", ".join(str(c) for c in CHANNEL_IDS) if CHANNEL_IDS else "None selected"
+    print(f"  Channel ID(s)  : {ch_display}")
     print(f"  Region / Min % : {COUNTRY} / {MIN_DISCOUNT}%+ (max {MAX_PER_CHECK}, every {CHECK_MINUTES:g}m)")
     print(f"  Seasonal Sale  : {sale['name'] if sale else 'None active'}")
     print(f"  Fetched Data   : {fetch_status}")
@@ -1335,36 +1606,11 @@ async def cli_loop() -> None:
             print(f"Unknown command: {cmd!r}. Type 'help' for options.")
 
 
-@bot.event
-async def on_ready():
-    log.info("Logged in as %s", bot.user)
-    if not bot._commands_synced:
-        try:
-            if bot.guilds:
-                for guild in bot.guilds:
-                    bot.tree.copy_global_to(guild=guild)
-                    synced = await bot.tree.sync(guild=guild)
-                    log.info("Synced %d slash command(s) instantly to '%s'.", len(synced), guild.name)
-                bot.tree.clear_commands(guild=None)
-                await bot.tree.sync()
-            else:
-                synced = await bot.tree.sync()
-                log.info("Synced %d global slash command(s).", len(synced))
-            bot._commands_synced = True
-        except Exception:
-            log.exception("Failed to sync slash commands")
-    if ENABLE_CLI and (bot._cli_task is None or bot._cli_task.done()):
-        bot._cli_task = asyncio.create_task(cli_loop())
-
-
 def reset_bot_client() -> SteamBot:
-    """Create a fresh SteamBot client with all slash commands & events attached (for reconnecting)."""
+    """Create a fresh SteamBot client with all slash commands & error handlers attached (for reconnecting)."""
     global bot
-    old_commands = list(bot.tree.get_commands())
     new_bot = SteamBot()
-    for cmd in old_commands:
-        new_bot.tree.add_command(cmd)
-    new_bot.event(on_ready)
+    _ensure_canonical_commands(new_bot.tree)
     bot = new_bot
     return bot
 
