@@ -1,5 +1,6 @@
 # Secrets (NEVER commit your Discord token!)
 .env
+*.env.tmp
 
 # Runtime state files (generated automatically per machine)
 seen_deals.json
@@ -12,3 +13,11 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
+
+# Temp, logs, IDE & OS files
+*.tmp
+*.bak
+*.log
+.vscode/
+.DS_Store
+Thumbs.db

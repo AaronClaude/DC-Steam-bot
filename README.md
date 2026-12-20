@@ -2,21 +2,23 @@
 
 Discord bot + Web Dashboard that tracks live Steam deals across the full Steam catalog, announces seasonal sales, supports per-user game watchlists with live Steam autocomplete, auto-removes expired deals, and persists all settings to `.env`.
 
-## Quick Start on Any Laptop / Desktop (Windows, macOS, Linux)
+## Quick Start (Web Dashboard)
 
 No manual `.env` editing required — everything is configured and saved directly in the browser!
 
-1. **Install Python 3.10+** (if not already installed): [python.org/downloads](https://www.python.org/downloads/) *(on Windows, check "Add Python to PATH")*.
-2. **Run the launcher**:
-   - **Windows**: Double-click `start_web.bat` (or `start_bot.bat`) — automatically creates `.venv`, installs packages, and opens `http://localhost:8080`.
-   - **macOS / Linux**:
+1. **Install Python 3.10+** (if not already installed): [python.org/downloads](https://www.python.org/downloads/).
+2. **Start the system**:
+   - **Windows**: Double-click `start.bat` (auto-sets up `.venv`, installs packages if needed, and launches the Web Dashboard + Discord bot).
+   - **Direct / Cross-platform**:
      ```bash
-     chmod +x start.sh
-     ./start.sh
+     pip install -r requirements.txt
+     python web_app.py
      ```
+   Opens the Web Dashboard automatically at `http://localhost:8080` (you can also run `python bot.py`, which launches the same web server directly).
 3. **Authorize with Discord** (required before entering the dashboard):
    - On first run on a new computer, the login screen asks for your **Discord Client ID** & **OAuth2 Client Secret** (from [Discord Developer Portal](https://discord.com/developers/applications) → your app → **OAuth2**; add `http://localhost:8080/auth/callback` under **Redirects**).
    - Click **Save & Enable Discord Login**, then **Authorize & Continue with Discord**.
+   - Your Discord authentication is automatically saved in your browser (persistent 365-day sliding cookie), so next time you run `start.bat` it shows an authenticated indicator and goes straight into the dashboard without asking you to sign in again.
    - The first Discord account that signs in is automatically locked in as the dashboard owner (`ALLOWED_DISCORD_IDS`).
 4. **Add Bot Token & Pick Servers/Channels**:
    - Paste your **Discord Bot Token** → click **Verify & Connect** (automatically saved to `.env`).

@@ -128,9 +128,8 @@ SALES_FILE = BASE / "sales.json"                # your editable sale calendar
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("steam-sale-bot")
-ENABLE_CLI = True
 
-# Tracks latest Steam fetch status for the CLI UI
+# Tracks latest Steam fetch status for the Web Dashboard
 LAST_FETCH: dict = {
     "time": None,
     "ok": None,
@@ -145,17 +144,20 @@ LAST_FETCH: dict = {
 _lock: socket.socket | None = None
 
 
-def acquire_instance_lock(port: int = 47653) -> None:
+def acquire_instance_lock(port: int = 47653, *, exit_on_busy: bool = True) -> bool:
     global _lock
     if _lock is not None:
-        return
+        return True
     sock = socket.socket()
     try:
         sock.bind(("127.0.0.1", port))
         _lock = sock
+        return True
     except OSError:
         sock.close()
-        sys.exit("Another copy of the bot is already running. Close it first, then start again.")
+        if exit_on_busy:
+            sys.exit("Another copy of the bot is already running. Close it first, then start again.")
+        return False
 
 
 # ---------- helpers ----------
@@ -985,7 +987,6 @@ class SteamBot(discord.Client):
     def __init__(self):
         super().__init__(intents=discord.Intents.default())
         self.tree = app_commands.CommandTree(self)
-        self._cli_task: asyncio.Task | None = None
         self._commands_synced = False
 
     async def login(self, token: str) -> None:
@@ -1045,8 +1046,6 @@ class SteamBot(discord.Client):
             except Exception:
                 if not self.is_closed() and self is bot:
                     log.exception("Failed to sync slash commands")
-        if ENABLE_CLI and (self._cli_task is None or self._cli_task.done()):
-            self._cli_task = asyncio.create_task(cli_loop())
 
     async def on_guild_join(self, guild: discord.Guild):
         if self.is_closed() or self is not bot:
@@ -1505,107 +1504,6 @@ def _ensure_canonical_commands(tree: app_commands.CommandTree) -> None:
     tree.on_error = on_app_command_error
 
 
-# ---------- CLI UI ----------
-def print_cli_dashboard() -> None:
-    now = datetime.now(timezone.utc)
-    sale = active_sale(now)
-    tracked = len(load_sent_records())
-    watched_games = sum(1 for info in load_watchlist().values() if info.get("users"))
-
-    if LAST_FETCH["ok"] is True:
-        ts = LAST_FETCH["time"].astimezone().strftime("%Y-%m-%d %H:%M:%S")
-        cat_str = f" / {LAST_FETCH['catalog_total']:,} total on Steam" if LAST_FETCH.get("catalog_total") else ""
-        fetch_status = (
-            f"YES ({LAST_FETCH['total']} fetched{cat_str}, "
-            f"{LAST_FETCH['new']} new) at {ts}"
-        )
-    elif LAST_FETCH["ok"] is False:
-        ts = LAST_FETCH["time"].astimezone().strftime("%Y-%m-%d %H:%M:%S")
-        fetch_status = f"FAILED ({LAST_FETCH['error']}) at {ts}"
-    else:
-        fetch_status = "Waiting for first fetch..."
-
-    line = "=" * 62
-    print(f"\n{line}")
-    print("  STEAM SALE BOT — CLI DASHBOARD")
-    print(line)
-    print(f"  Bot User       : {bot.user}")
-    ch_display = ", ".join(str(c) for c in CHANNEL_IDS) if CHANNEL_IDS else "None selected"
-    print(f"  Channel ID(s)  : {ch_display}")
-    print(f"  Region / Min % : {COUNTRY} / {MIN_DISCOUNT}%+ (max {MAX_PER_CHECK}, every {CHECK_MINUTES:g}m)")
-    print(f"  Seasonal Sale  : {sale['name'] if sale else 'None active'}")
-    print(f"  Fetched Data   : {fetch_status}")
-    if LAST_FETCH["titles"]:
-        print("  Top Fetched    :")
-        for t in LAST_FETCH["titles"]:
-            print(f"    - {t}")
-    print(f"  Tracked Msgs   : {tracked} | Watched Games: {watched_games}")
-    print("-" * 62)
-    print("  Commands: [s]tatus | [c]heck | [d]eals | [r]evert | [h]elp | [q]uit")
-    print(line)
-
-
-async def cli_loop() -> None:
-    if not sys.stdin or not sys.stdin.isatty():
-        return
-    await bot.wait_until_ready()
-    await asyncio.sleep(1.0)  # let initial check log settle
-    print_cli_dashboard()
-
-    while not bot.is_closed():
-        try:
-            raw = await asyncio.to_thread(input, "\nsteam-bot> ")
-        except (EOFError, KeyboardInterrupt):
-            break
-
-        cmd = raw.strip().lower()
-        if not cmd:
-            continue
-        if cmd in ("s", "status"):
-            print_cli_dashboard()
-        elif cmd in ("c", "check"):
-            print("Running Steam check, cleanup & post cycle...")
-            await check_sales.coro()
-            print_cli_dashboard()
-        elif cmd in ("d", "deals"):
-            print("Fetching live Steam deals (preview only, not posting)...")
-            try:
-                deals = await fetch_deals()
-                if not deals:
-                    print(f"Fetched OK, but 0 deals >= {MIN_DISCOUNT}% found.")
-                else:
-                    show = min(len(deals), max(MAX_PER_CHECK, 10))
-                    print(f"Fetched {len(deals)} deals >= {MIN_DISCOUNT}% (showing top {show}):")
-                    for i, d in enumerate(deals[:show], 1):
-                        cur = d.get("currency") or COUNTRY
-                        final = d.get("final_price")
-                        price_str = d.get("formatted_final_price") or (
-                            money(int(final), cur) if isinstance(final, (int, float)) else "N/A"
-                        )
-                        print(f"  {i:2d}. {d.get('name')} | {price_str} (-{d.get('discount_percent', 0)}%) | {steam_item_url(d)}")
-            except Exception as exc:
-                print(f"Fetch failed: {exc}")
-        elif cmd in ("r", "revert"):
-            print("Reverting all bot messages in the channel...")
-            deleted, failed = await revert_all_messages(reset_seen=True)
-            print(f"Done! Reverted {deleted} message(s) (failed: {failed}). Seen deals reset.")
-        elif cmd in ("h", "help"):
-            print(
-                "Commands:\n"
-                "  status (s) - Show bot, fetched data & watchlist dashboard\n"
-                "  check  (c) - Run Steam fetch, expired cleanup, watchlist & post cycle now\n"
-                "  deals  (d) - Fetch & preview current Steam deals in terminal\n"
-                "  revert (r) - Instantly delete ALL bot messages in the channel & reset cache\n"
-                "  quit   (q) - Stop the bot"
-            )
-        elif cmd in ("q", "quit", "exit"):
-            print("Shutting down bot...")
-            await bot.close()
-            break
-        else:
-            print(f"Unknown command: {cmd!r}. Type 'help' for options.")
-
-
 def reset_bot_client() -> SteamBot:
     """Create a fresh SteamBot client with all slash commands & error handlers attached (for reconnecting)."""
     global bot
@@ -1616,20 +1514,7 @@ def reset_bot_client() -> SteamBot:
 
 
 if __name__ == "__main__":
-    acquire_instance_lock()
-    try:
-        if os.getenv("DISABLE_WEB", "").strip().lower() in ("1", "true", "yes"):
-            if not TOKEN or not CHANNEL_ID:
-                print(f"Please set DISCORD_TOKEN and CHANNEL_ID in {ENV_FILE}, or run without DISABLE_WEB to configure in the browser.")
-                sys.exit(1)
-            bot.run(TOKEN)
-        else:
-            sys.modules["bot"] = sys.modules["__main__"]
-            import web_app
+    sys.modules["bot"] = sys.modules["__main__"]
+    import web_app
 
-            web_app.run_server()
-    except Exception:
-        log.exception("Bot stopped due to an error.")
-        if sys.stdin and sys.stdin.isatty():
-            input("\nPress Enter to close...")
-        raise
+    web_app.run_server()

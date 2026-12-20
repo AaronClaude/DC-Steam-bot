@@ -21,9 +21,6 @@ from aiohttp import web
 
 import bot
 
-# Disable terminal stdin CLI loop when running via the Web Dashboard
-bot.ENABLE_CLI = False
-
 BASE = Path(__file__).resolve().parent
 WEB_DIR = BASE / "web"
 
@@ -66,12 +63,12 @@ if not _env_session_secret:
 SESSION_SECRET = _env_session_secret
 SESSION_COOKIE = "steam_bot_session"
 
-# Default: browser-session cookie (0 days -> expires when browser closes, always prompting Discord login on fresh launch)
-# Set SESSION_PERSIST_DAYS=7 in .env if you want persistent cookies across browser restarts.
+# Default: persistent browser cookie (365 days) so Discord login is saved across browser & PC restarts.
+# Set SESSION_PERSIST_DAYS=0 in .env if you want browser-session-only cookies instead.
 try:
-    SESSION_PERSIST_DAYS = max(0, int(os.getenv("SESSION_PERSIST_DAYS", "0")))
+    SESSION_PERSIST_DAYS = max(0, int(os.getenv("SESSION_PERSIST_DAYS", "365")))
 except ValueError:
-    SESSION_PERSIST_DAYS = 0
+    SESSION_PERSIST_DAYS = 365
 SESSION_TOKEN_TTL = 86400 * SESSION_PERSIST_DAYS if SESSION_PERSIST_DAYS > 0 else 43200  # 12h max for browser session
 
 # Recommended bot permissions: View Channel + Send Messages + Embed Links + Read Message History + Manage Messages + Mention Everyone
@@ -178,6 +175,18 @@ def _verify_session(cookie_val: str | None) -> dict | None:
 
 def _get_session_user(request: web.Request) -> dict | None:
     return _verify_session(request.cookies.get(SESSION_COOKIE))
+
+
+def _set_session_cookie(resp: web.StreamResponse, request: web.Request, payload: dict) -> None:
+    cookie_kwargs: dict = {
+        "path": "/",
+        "httponly": True,
+        "samesite": "Lax",
+        "secure": (request.headers.get("X-Forwarded-Proto", request.scheme) == "https"),
+    }
+    if SESSION_PERSIST_DAYS > 0:
+        cookie_kwargs["max_age"] = SESSION_TOKEN_TTL
+    resp.set_cookie(SESSION_COOKIE, _sign_session(payload), **cookie_kwargs)
 
 
 # ---------- bot lifecycle helpers ----------
@@ -304,17 +313,25 @@ async def auth_middleware(request: web.Request, handler):
 async def auth_me_handler(request: web.Request) -> web.Response:
     oauth_ready = _oauth_configured()
     user = _get_session_user(request) if oauth_ready else None
-    return web.json_response(
+    resp = web.json_response(
         {
             "oauth_configured": oauth_ready,
             "logged_in": bool(user),
             "user": user,
+            "session_persisted": SESSION_PERSIST_DAYS > 0,
+            "session_persist_days": SESSION_PERSIST_DAYS,
             "client_id": DISCORD_CLIENT_ID if DISCORD_CLIENT_ID.isdigit() else "",
             "redirect_uri": _redirect_uri(request),
             "restricted_to_allowed_ids": bool(ALLOWED_DISCORD_IDS),
             "can_configure_oauth": (not oauth_ready) or _is_local_request(request),
         }
     )
+    # Sliding refresh: keep the saved browser session alive across restarts without re-authenticating
+    if user and SESSION_PERSIST_DAYS > 0:
+        refreshed = dict(user)
+        refreshed["exp"] = int(time.time()) + SESSION_TOKEN_TTL
+        _set_session_cookie(resp, request, refreshed)
+    return resp
 
 
 async def auth_setup_handler(request: web.Request) -> web.Response:
@@ -372,6 +389,10 @@ async def auth_login_handler(request: web.Request) -> web.StreamResponse:
     if not _oauth_configured():
         return web.HTTPFound("/?auth_error=oauth_not_configured")
 
+    # Already authenticated in this browser — go straight to the dashboard
+    if _get_session_user(request):
+        return web.HTTPFound("/")
+
     state = secrets.token_urlsafe(24)
     params = urllib.parse.urlencode(
         {
@@ -384,7 +405,7 @@ async def auth_login_handler(request: web.Request) -> web.StreamResponse:
         }
     )
     resp = web.HTTPFound(f"https://discord.com/api/oauth2/authorize?{params}")
-    resp.set_cookie("oauth_state", state, max_age=300, httponly=True, samesite="Lax")
+    resp.set_cookie("oauth_state", state, path="/", max_age=300, httponly=True, samesite="Lax")
     return resp
 
 
@@ -458,18 +479,12 @@ async def auth_callback_handler(request: web.Request) -> web.StreamResponse:
         "id": uid,
         "username": user_data.get("global_name") or user_data.get("username") or "Discord User",
         "avatar_url": avatar_url,
+        "authenticated_at": int(time.time()),
         "exp": int(time.time()) + SESSION_TOKEN_TTL,
     }
-    resp = web.HTTPFound("/")
-    resp.del_cookie("oauth_state")
-    cookie_kwargs: dict = {
-        "httponly": True,
-        "samesite": "Lax",
-        "secure": (request.headers.get("X-Forwarded-Proto", request.scheme) == "https"),
-    }
-    if SESSION_PERSIST_DAYS > 0:
-        cookie_kwargs["max_age"] = SESSION_TOKEN_TTL
-    resp.set_cookie(SESSION_COOKIE, _sign_session(session_payload), **cookie_kwargs)
+    resp = web.HTTPFound("/?auth=success")
+    resp.del_cookie("oauth_state", path="/")
+    _set_session_cookie(resp, request, session_payload)
 
     bot.log.info("Discord user '%s' (%s) authorized & logged in to Web Dashboard.", session_payload["username"], uid)
     # Automatically connect the bot upon login if a saved token is present and it isn't running yet
@@ -483,7 +498,7 @@ async def auth_logout_handler(request: web.Request) -> web.StreamResponse:
         resp = web.json_response({"ok": True, "message": "Signed out."})
     else:
         resp = web.HTTPFound("/")
-    resp.del_cookie(SESSION_COOKIE)
+    resp.del_cookie(SESSION_COOKIE, path="/")
     return resp
 
 
@@ -1180,9 +1195,31 @@ def _check_port_free(host: str, port: int) -> bool:
             return False
 
 
+def _disable_windows_quick_edit() -> None:
+    """Disable Windows console QuickEdit mode so clicking inside the CMD window never freezes the server."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.GetStdHandle(-10)  # STD_INPUT_HANDLE
+        mode = ctypes.c_uint32()
+        if kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+            ENABLE_QUICK_EDIT_MODE = 0x0040
+            ENABLE_EXTENDED_FLAGS = 0x0080
+            new_mode = (mode.value & ~ENABLE_QUICK_EDIT_MODE) | ENABLE_EXTENDED_FLAGS
+            kernel32.SetConsoleMode(handle, new_mode)
+    except Exception:
+        pass
+
+
 def run_server() -> None:
+    _disable_windows_quick_edit()
     if not _is_cloud_env():
-        bot.acquire_instance_lock()
+        if not bot.acquire_instance_lock(exit_on_busy=False):
+            print(f"Steam Sale Bot is already running at http://localhost:{PORT}")
+            sys.exit(0)
         if not _check_port_free(HOST, PORT):
             sys.exit(
                 f"Port {PORT} is already in use on this computer.\n"

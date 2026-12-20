@@ -11,7 +11,7 @@ A Python (`3.10+`) Discord bot built with `discord.py`, `aiohttp`, and `python-d
 - Announces major Steam seasonal sales from `sales.json` (start banner + 24-hour ending reminder).
 - Auto-removes expired deal messages from Discord and auto-prunes expired entries from `seen_deals.json`.
 - Provides per-user game watchlists (`/watch` with live Steam autocomplete, `/unwatch`, `/watchlist`), a paginated `/deals` browser (`◀ Prev` / `Next ▶`), `/nextsale`, `/revert`, and `/help`.
-- Includes an interactive terminal CLI dashboard (`status`, `check`, `deals`, `revert`, `help`, `quit`) that automatically disables itself when run headless.
+- Runs directly as a web-first application (`web_app.py` / `bot.py`), serving the Discord OAuth2-protected Web Dashboard and REST API alongside the Discord bot.
 
 ---
 
@@ -20,16 +20,15 @@ A Python (`3.10+`) Discord bot built with `discord.py`, `aiohttp`, and `python-d
 ### Committed Files
 | File | Purpose |
 | --- | --- |
-| `bot.py` | Main bot application (Discord client, Steam API fetchers, scheduler, slash commands, CLI UI). |
-| `web_app.py` | `aiohttp.web` server running the Web Dashboard + REST API alongside the Discord bot on `$PORT`. |
+| `web_app.py` | Main web entrypoint (`aiohttp.web` server running the Web Dashboard + REST API alongside the Discord bot on `$PORT`). |
+| `bot.py` | Core Discord bot module (Discord client, Steam API fetchers, scheduler, slash commands); running it directly also launches `web_app.py`. |
 | `web/index.html` | Steam-themed responsive web dashboard UI (controls, live logs, settings, watchlist, live deals browser). |
 | `Procfile` / `Dockerfile` | Ready-to-publish cloud deployment configs for Render, Railway, and Fly.io. |
-| `start_web.bat` | Windows launcher that opens `http://localhost:8080` and starts `web_app.py`. |
+| `start.bat` | Single Windows launcher that sets up `.venv` if needed and starts `web_app.py` (Web Dashboard + Discord bot). |
 | `sales.json` | Editable calendar of major Steam seasonal sales (hot-reloaded on every check). |
 | `requirements.txt` | Python dependencies (`discord.py>=2.4`, `aiohttp>=3.9`, `python-dotenv>=1.0`). |
-| `.env.example` | Safe environment template copied automatically to `.env` on first run on a new PC. |
-| `start_bot.bat` | Windows launcher: checks Python, auto-installs `requirements.txt` if missing, runs `bot.py`, pauses on exit. |
-| `.gitignore` | Prevents committing `.env`, runtime JSON state files, and Python cache/venv folders. |
+| `.env.example` | Safe environment template used as fallback when saving settings to `.env`. |
+| `.gitignore` | Prevents committing `.env`, runtime JSON state files, cache/temp files, and virtual environments. |
 | `README.md` | Quick-start setup guide and command list. |
 | `CONTEXT.md` | This architecture and context reference. |
 
