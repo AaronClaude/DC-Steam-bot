@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="color-scheme" content="dark" />
   <title>Steam Sale Bot — Dashboard</title>
+  <link rel="icon" type="image/png" href="/favicon.png" />
+  <link rel="shortcut icon" href="/favicon.ico" />
+  <link rel="apple-touch-icon" href="/favicon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
@@ -266,6 +269,14 @@
             <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
             Activity &amp; Settings
           </a>
+          <a href="#section-sales" onclick="onNavClick()" data-nav="section-sales"
+            class="nav-link flex items-center justify-between px-3 py-2 rounded-lg text-[13px] font-medium text-ink-muted hover:text-white hover:bg-surface border border-transparent transition-colors">
+            <span class="flex items-center gap-2.5">
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+              Sales Calendar
+            </span>
+            <span id="navSalesCount" class="text-[11px] font-mono text-ink-subtle">0</span>
+          </a>
           <a href="#section-watchlist" onclick="onNavClick()" data-nav="section-watchlist"
             class="nav-link flex items-center justify-between px-3 py-2 rounded-lg text-[13px] font-medium text-ink-muted hover:text-white hover:bg-surface border border-transparent transition-colors">
             <span class="flex items-center gap-2.5">
@@ -423,7 +434,8 @@
 
           <div class="bg-surface border border-line rounded-xl p-5">
             <div class="flex items-center justify-between gap-2 mb-3.5 min-h-[28px]">
-              <h2 class="text-sm font-semibold text-white">Settings</h2>
+              <h2 class="text-sm font-semibold text-white">Settings &amp; Quality Filters</h2>
+              <span id="itadBadge" class="text-[11px] text-ink-subtle">SteamDB linked</span>
             </div>
             <form id="settingsForm" onsubmit="saveSettings(event)">
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -447,27 +459,107 @@
                   <input id="cfgInterval" type="number" min="1" max="1440" step="1"
                     class="w-full px-3 py-2 rounded-lg bg-black border border-line text-sm text-ink focus:outline-none focus:border-[#555] transition-colors" />
                 </div>
-                <div class="sm:col-span-2">
-                  <label for="cfgExpireHours" class="block text-xs font-medium text-ink-muted mb-1.5">Auto-expire fallback (hours for undated deals)</label>
+                <div>
+                  <label for="cfgMinReviews" class="block text-xs font-medium text-ink-muted mb-1.5">Min Steam reviews (0 = off)</label>
+                  <input id="cfgMinReviews" type="number" min="0" max="1000000" step="10" placeholder="0"
+                    class="w-full px-3 py-2 rounded-lg bg-black border border-line text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:border-[#555] transition-colors" />
+                </div>
+                <div>
+                  <label for="cfgMinReviewPct" class="block text-xs font-medium text-ink-muted mb-1.5">Min positive % (0 = off)</label>
+                  <input id="cfgMinReviewPct" type="number" min="0" max="100" step="5" placeholder="0"
+                    class="w-full px-3 py-2 rounded-lg bg-black border border-line text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:border-[#555] transition-colors" />
+                </div>
+                <div>
+                  <label for="cfgMaxPrice" class="block text-xs font-medium text-ink-muted mb-1.5">Max price cap (0 = off)</label>
+                  <input id="cfgMaxPrice" type="number" min="0" max="100000" step="1" placeholder="0"
+                    class="w-full px-3 py-2 rounded-lg bg-black border border-line text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:border-[#555] transition-colors" />
+                </div>
+                <div>
+                  <label for="cfgExpireHours" class="block text-xs font-medium text-ink-muted mb-1.5">Auto-expire fallback (hrs)</label>
                   <input id="cfgExpireHours" type="number" min="1" max="720" step="1"
                     class="w-full px-3 py-2 rounded-lg bg-black border border-line text-sm text-ink focus:outline-none focus:border-[#555] transition-colors" />
                 </div>
+                <div class="sm:col-span-2 flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-black border border-line">
+                  <label for="cfgExcludeNsfw" class="text-xs text-ink-muted cursor-pointer">Exclude Adult / NSFW games from deal alerts</label>
+                  <input id="cfgExcludeNsfw" type="checkbox" class="h-4 w-4 accent-white rounded cursor-pointer" />
+                </div>
+                <div class="sm:col-span-2 pt-1 border-t border-line">
+                  <div class="text-[11px] uppercase tracking-wider text-ink-subtle font-medium mb-2">Optional Global Role Pings &amp; All-Time Low API</div>
+                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <input id="cfgFreeRole" type="text" placeholder="Free-to-Keep Role ID"
+                      class="w-full px-2.5 py-1.5 rounded-lg bg-black border border-line text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-[#555]" />
+                    <input id="cfgSaleRole" type="text" placeholder="Seasonal Sale Role ID"
+                      class="w-full px-2.5 py-1.5 rounded-lg bg-black border border-line text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-[#555]" />
+                    <input id="cfgDealRole" type="text" placeholder="Regular Deals Role ID"
+                      class="w-full px-2.5 py-1.5 rounded-lg bg-black border border-line text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-[#555]" />
+                  </div>
+                  <div class="mt-2 flex items-center gap-2">
+                    <input id="cfgItadKey" type="password" autocomplete="off" placeholder="Optional IsThereAnyDeal API key (All-Time Low badges)"
+                      class="flex-1 px-2.5 py-1.5 rounded-lg bg-black border border-line text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-[#555]" />
+                    <button type="button" id="btnClearItad" onclick="clearItadKey()" class="hidden px-2.5 py-1.5 rounded-lg border border-line hover:border-danger/50 text-[11px] text-ink-muted hover:text-danger transition-colors">Clear</button>
+                  </div>
+                </div>
               </div>
               <div class="mt-4 flex items-center justify-between gap-2 flex-wrap">
-                <span class="text-xs text-ink-subtle">Expired deals auto-delete &amp; save to <code>.env</code></span>
+                <span class="text-xs text-ink-subtle">Saved to <code>.env</code> · click ⚙ on any channel for per-server overrides</span>
                 <button type="submit" class="px-4 py-2 rounded-lg bg-white hover:bg-neutral-200 text-black font-medium text-xs transition-colors">Save</button>
               </div>
             </form>
           </div>
         </section>
 
-        <!-- Section 4: Member Watchlist -->
+        <!-- Section 3.5: Seasonal Sales Calendar Editor (sales.json) -->
+        <section id="section-sales" class="scroll-section bg-surface border border-line rounded-xl p-5">
+          <div class="flex items-center justify-between gap-2 mb-3.5 min-h-[28px] flex-wrap">
+            <div>
+              <h2 class="text-sm font-semibold text-white">Seasonal Sales Calendar</h2>
+              <p class="text-xs text-ink-subtle mt-0.5">Hot-reloaded from <code>sales.json</code> — triggers launch banners &amp; 24-hour ending reminders.</p>
+            </div>
+            <button type="button" onclick="loadSalesCalendar()" class="px-2.5 py-1 rounded-md border border-line hover:border-line-strong text-xs text-ink-muted hover:text-white transition-colors">Refresh</button>
+          </div>
+
+          <form id="saleForm" onsubmit="saveSaleEntry(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_auto] gap-2.5 mb-4 p-3 rounded-lg bg-black border border-line">
+            <input id="saleNameInput" type="text" required placeholder="e.g. Steam Summer Sale 2027"
+              class="px-3 py-2 rounded-lg bg-surface border border-line text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-[#555]" />
+            <input id="saleStartInput" type="datetime-local" required title="Sale start (UTC)"
+              class="px-2.5 py-2 rounded-lg bg-surface border border-line text-xs text-ink focus:outline-none focus:border-[#555]" />
+            <input id="saleEndInput" type="datetime-local" required title="Sale end (UTC)"
+              class="px-2.5 py-2 rounded-lg bg-surface border border-line text-xs text-ink focus:outline-none focus:border-[#555]" />
+            <button type="submit" class="px-3.5 py-2 rounded-lg bg-white hover:bg-neutral-200 text-black font-medium text-xs transition-colors shrink-0">Add sale</button>
+          </form>
+
+          <ul id="salesCalendarList" class="divide-y divide-line max-h-64 overflow-y-auto">
+            <li class="py-2 text-xs text-ink-subtle">Loading seasonal sales…</li>
+          </ul>
+        </section>
+
+        <!-- Section 4: Member Watchlist (Interactive) -->
         <section id="section-watchlist" class="scroll-section bg-surface border border-line rounded-xl p-5">
           <div class="flex items-center justify-between gap-2 mb-3.5 min-h-[28px] flex-wrap">
             <h2 class="text-sm font-semibold text-white">Member Watchlist</h2>
-            <span class="text-xs text-ink-muted">Managed via <code>/watch</code> in Discord</span>
+            <span class="text-xs text-ink-muted">Add games here or via <code>/watch</code> in Discord</span>
           </div>
-          <ul id="watchlistBox" class="divide-y divide-line max-h-60 overflow-y-auto">
+
+          <form id="watchlistAddForm" onsubmit="addWatchlistFromDashboard(event)" class="mb-4 p-3 rounded-lg bg-black border border-line space-y-2.5">
+            <div class="relative">
+              <input id="watchGameSearch" type="text" autocomplete="off" placeholder="Search Steam game or paste App ID to watch…" oninput="onWatchSearchInput()"
+                class="w-full px-3 py-2 rounded-lg bg-surface border border-line text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-[#555]" />
+              <div id="watchSearchResults" class="hidden absolute left-0 right-0 top-full mt-1 z-30 max-h-56 overflow-y-auto rounded-lg bg-surface-2 border border-line-strong shadow-2xl divide-y divide-line"></div>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 items-center">
+              <input id="watchMinDisc" type="number" min="1" max="99" placeholder="Min % (opt)"
+                class="px-2.5 py-1.5 rounded-lg bg-surface border border-line text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-[#555]" />
+              <input id="watchMaxPrice" type="number" min="0.01" step="0.01" placeholder="Max price (opt)"
+                class="px-2.5 py-1.5 rounded-lg bg-surface border border-line text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-[#555]" />
+              <label class="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-surface border border-line text-xs text-ink-muted cursor-pointer">
+                <input id="watchDmToggle" type="checkbox" class="accent-white cursor-pointer" />
+                DM alert
+              </label>
+              <button type="submit" id="btnAddWatch" class="px-3 py-1.5 rounded-lg bg-white hover:bg-neutral-200 text-black font-medium text-xs transition-colors">Add to watchlist</button>
+            </div>
+          </form>
+
+          <ul id="watchlistBox" class="divide-y divide-line max-h-64 overflow-y-auto">
             <li class="py-2 text-xs text-ink-subtle">No watched games yet.</li>
           </ul>
         </section>
@@ -511,6 +603,84 @@
     </div>
   </div>
 
+  <!-- Per-Channel Settings & Role Pings Modal -->
+  <div id="channelSettingsModal" onclick="if (event.target === this) closeChannelModal()"
+    class="hidden fixed inset-0 z-[95] bg-black/80 backdrop-blur-sm items-center justify-center p-4">
+    <div role="dialog" aria-modal="true" aria-labelledby="chModalTitle"
+      class="w-full max-w-lg max-h-[88vh] overflow-y-auto bg-surface border border-line-strong rounded-2xl p-6 shadow-2xl">
+      <div class="flex items-start justify-between gap-3 mb-4 pb-3.5 border-b border-line">
+        <div>
+          <h2 id="chModalTitle" class="text-base font-semibold text-white">Channel Overrides &amp; Role Pings</h2>
+          <p id="chModalSub" class="text-xs text-ink-muted mt-0.5">Leave any field blank to inherit global settings.</p>
+        </div>
+        <button type="button" onclick="closeChannelModal()" class="px-2.5 py-1 rounded-md border border-line hover:border-line-strong text-xs text-ink-muted hover:text-white transition-colors shrink-0">Close</button>
+      </div>
+      <form id="channelSettingsForm" onsubmit="saveChannelOverrides(event)" class="space-y-3">
+        <input type="hidden" id="chModalCid" />
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="chCountry" class="block text-xs font-medium text-ink-muted mb-1">Steam region override</label>
+            <input id="chCountry" maxlength="2" placeholder="Inherit global"
+              class="w-full px-3 py-2 rounded-lg bg-black border border-line text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-[#555]" />
+          </div>
+          <div>
+            <label for="chMinDisc" class="block text-xs font-medium text-ink-muted mb-1">Min discount (%) override</label>
+            <input id="chMinDisc" type="number" min="1" max="99" placeholder="Inherit global"
+              class="w-full px-3 py-2 rounded-lg bg-black border border-line text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-[#555]" />
+          </div>
+          <div>
+            <label for="chMinRev" class="block text-xs font-medium text-ink-muted mb-1">Min reviews override</label>
+            <input id="chMinRev" type="number" min="0" placeholder="Inherit global"
+              class="w-full px-3 py-2 rounded-lg bg-black border border-line text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-[#555]" />
+          </div>
+          <div>
+            <label for="chMinRevPct" class="block text-xs font-medium text-ink-muted mb-1">Min positive % override</label>
+            <input id="chMinRevPct" type="number" min="0" max="100" placeholder="Inherit global"
+              class="w-full px-3 py-2 rounded-lg bg-black border border-line text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-[#555]" />
+          </div>
+          <div>
+            <label for="chMaxPrice" class="block text-xs font-medium text-ink-muted mb-1">Max price override</label>
+            <input id="chMaxPrice" type="number" min="0" step="1" placeholder="Inherit global"
+              class="w-full px-3 py-2 rounded-lg bg-black border border-line text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-[#555]" />
+          </div>
+          <div>
+            <label for="chNsfw" class="block text-xs font-medium text-ink-muted mb-1">NSFW filter</label>
+            <select id="chNsfw" class="custom-select w-full px-3 py-2 rounded-lg bg-black border border-line text-xs text-ink focus:outline-none focus:border-[#555]">
+              <option value="">Inherit global</option>
+              <option value="true">Exclude NSFW</option>
+              <option value="false">Allow NSFW</option>
+            </select>
+          </div>
+        </div>
+        <div class="pt-2 border-t border-line space-y-2.5">
+          <div class="text-[11px] uppercase tracking-wider text-ink-subtle font-medium">Server Role Pings</div>
+          <div>
+            <label for="chFreeRole" class="block text-xs font-medium text-ink-muted mb-1">🎁 Free-to-Keep (100% off) role</label>
+            <select id="chFreeRole" class="custom-select w-full px-3 py-2 rounded-lg bg-black border border-line text-xs text-ink focus:outline-none focus:border-[#555]">
+              <option value="">No role ping / inherit global</option>
+            </select>
+          </div>
+          <div>
+            <label for="chSaleRole" class="block text-xs font-medium text-ink-muted mb-1">🎉 Seasonal Sale role</label>
+            <select id="chSaleRole" class="custom-select w-full px-3 py-2 rounded-lg bg-black border border-line text-xs text-ink focus:outline-none focus:border-[#555]">
+              <option value="">No role ping / inherit global</option>
+            </select>
+          </div>
+          <div>
+            <label for="chDealRole" class="block text-xs font-medium text-ink-muted mb-1">🏷️ Regular Deals role</label>
+            <select id="chDealRole" class="custom-select w-full px-3 py-2 rounded-lg bg-black border border-line text-xs text-ink focus:outline-none focus:border-[#555]">
+              <option value="">No role ping / inherit global</option>
+            </select>
+          </div>
+        </div>
+        <div class="pt-3 flex items-center justify-between gap-2">
+          <button type="button" onclick="resetChannelOverrides()" class="px-3 py-2 rounded-lg border border-line hover:border-danger/50 text-xs text-ink-muted hover:text-danger transition-colors">Reset to globals</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-white hover:bg-neutral-200 text-black font-medium text-xs transition-colors">Save overrides</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Help & Setup Modal (accessible from Login Gate & Top Bar) -->
   <div id="helpModal" onclick="if (event.target === this) closeHelpModal()"
     class="hidden fixed inset-0 z-[95] bg-black/80 backdrop-blur-sm items-center justify-center p-4">
@@ -534,6 +704,9 @@
     let allDeals = [];
     let guildsCache = [];
     let selectedChannelIds = [];
+    let channelSettingsCache = {};
+    let watchSearchTimer = null;
+    let selectedWatchAppId = "";
     let settingsLoaded = false;
     let channelsLoadedOnce = false;
     let lastBotState = "";
@@ -689,7 +862,10 @@
     document.addEventListener("keydown", e => {
       if (e.key === "Escape") {
         closeHelpModal();
+        closeChannelModal();
         toggleMobileNav(false);
+        const wres = document.getElementById("watchSearchResults");
+        if (wres) wres.classList.add("hidden");
       }
     });
 
@@ -1012,26 +1188,61 @@
           d.config.channel_label ? `Channel: ${d.config.channel_label}` :
           (d.config.channel_id ? `Channel ID: ${d.config.channel_id}` : "Channel: Not selected");
 
+        channelSettingsCache = d.channel_settings || {};
         if (!settingsLoaded) {
           document.getElementById("cfgCountry").value = d.config.country;
           document.getElementById("cfgMin").value = d.config.min_discount;
           document.getElementById("cfgMax").value = d.config.max_per_check;
           document.getElementById("cfgInterval").value = d.config.check_minutes;
           document.getElementById("cfgExpireHours").value = d.config.expire_fallback_hours ?? 72;
+          document.getElementById("cfgMinReviews").value = d.config.min_reviews ?? 0;
+          document.getElementById("cfgMinReviewPct").value = d.config.min_review_percent ?? 0;
+          document.getElementById("cfgMaxPrice").value = d.config.max_price ?? 0;
+          document.getElementById("cfgExcludeNsfw").checked = !!d.config.exclude_nsfw;
+          document.getElementById("cfgFreeRole").value = d.config.free_role_id || "";
+          document.getElementById("cfgSaleRole").value = d.config.sale_role_id || "";
+          document.getElementById("cfgDealRole").value = d.config.deal_role_id || "";
           settingsLoaded = true;
+        }
+        const itadBadge = document.getElementById("itadBadge");
+        const clearItadBtn = document.getElementById("btnClearItad");
+        if (d.config.has_itad_key) {
+          itadBadge.textContent = "ITAD All-Time Low ON · SteamDB linked";
+          itadBadge.className = "text-[11px] text-ok";
+          clearItadBtn.classList.remove("hidden");
+        } else {
+          itadBadge.textContent = "SteamDB linked";
+          itadBadge.className = "text-[11px] text-ink-subtle";
+          clearItadBtn.classList.add("hidden");
         }
 
         // Watchlist
         const wbox = document.getElementById("watchlistBox");
         if (!d.watchlist.length) {
-          wbox.innerHTML = '<li class="py-2 text-xs text-ink-subtle">No watched games yet. Use <code>/watch</code> in Discord.</li>';
+          wbox.innerHTML = '<li class="py-2 text-xs text-ink-subtle">No watched games yet. Search above or use <code>/watch</code> in Discord.</li>';
         } else {
-          wbox.innerHTML = d.watchlist.map(w => `
-            <li class="flex items-center justify-between py-2.5 text-sm">
-              <a href="https://store.steampowered.com/app/${esc(w.appid)}" target="_blank" rel="noopener" class="font-medium text-ink hover:underline underline-offset-4">${esc(w.name)}</a>
-              <span class="text-xs text-ink-muted">${w.watchers} watcher${w.watchers === 1 ? "" : "s"}</span>
-            </li>
-          `).join("");
+          wbox.innerHTML = d.watchlist.map(w => {
+            const entries = Array.isArray(w.entries) ? w.entries : [];
+            const badges = entries.map(e => {
+              const bits = [];
+              if (e.min_discount) bits.push(`≥${e.min_discount}%`);
+              if (e.max_price) bits.push(`≤${e.max_price}`);
+              bits.push(e.dm ? "DM" : "Channel");
+              return `<span class="px-1.5 py-0.5 rounded bg-surface-2 border border-line text-[10px] text-ink-muted">${esc(bits.join(" · "))}</span>`;
+            }).slice(0, 3).join("");
+            return `
+            <li class="flex items-center justify-between gap-3 py-2.5 text-sm">
+              <div class="min-w-0 flex items-center gap-2 flex-wrap">
+                <a href="https://store.steampowered.com/app/${esc(w.appid)}" target="_blank" rel="noopener" class="font-medium text-ink hover:underline underline-offset-4 truncate">${esc(w.name)}</a>
+                <a href="https://steamdb.info/app/${esc(w.appid)}/" target="_blank" rel="noopener" class="text-[10px] text-ink-subtle hover:text-white transition-colors">SteamDB ↗</a>
+                ${badges}
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <span class="text-xs text-ink-muted">${w.watchers} watcher${w.watchers === 1 ? "" : "s"}</span>
+                <button type="button" title="Remove from watchlist" onclick="deleteWatchlistGame('${esc(w.appid)}', '${esc(w.name)}')" class="px-1.5 py-0.5 rounded border border-line hover:border-danger/50 text-xs text-ink-subtle hover:text-danger transition-colors">×</button>
+              </div>
+            </li>`;
+          }).join("");
         }
 
         // Logs (skip DOM rewrite if unchanged for better performance)
@@ -1097,9 +1308,9 @@
     function findChannelMeta(cid) {
       for (const g of guildsCache) {
         const ch = (g.channels || []).find(c => c.id === cid);
-        if (ch) return { label: `${g.name} / #${ch.name}`, found: true, canEmbed: ch.can_embed !== false };
+        if (ch) return { label: `${g.name} / #${ch.name}`, guildId: g.id, found: true, canEmbed: ch.can_embed !== false };
       }
-      return { label: `Inaccessible Channel (${cid})`, found: false, canEmbed: true };
+      return { label: `Inaccessible Channel (${cid})`, guildId: "", found: false, canEmbed: true };
     }
 
     function renderSelectedChannels() {
@@ -1110,17 +1321,127 @@
       }
       box.innerHTML = selectedChannelIds.map(cid => {
         const meta = findChannelMeta(cid);
+        const hasOverrides = !!(channelSettingsCache[cid] && Object.keys(channelSettingsCache[cid]).length);
         const cls = meta.found
-          ? "bg-surface-2 border-line-strong text-ink"
+          ? (hasOverrides ? "bg-surface-2 border-ok/50 text-ink" : "bg-surface-2 border-line-strong text-ink")
           : "bg-surface-2 border-warn/50 text-warn";
         const warn = (meta.found && !meta.canEmbed) ? " ⚠️" : "";
         return `
-          <span class="inline-flex items-center gap-1 pl-2.5 pr-1.5 py-1 rounded-full text-xs font-medium border ${cls}" title="${meta.found ? "Saved in .env" : "Bot cannot access this channel anymore"}">
-            ${esc(meta.label)}${warn}
+          <span class="inline-flex items-center gap-1 pl-2.5 pr-1.5 py-1 rounded-full text-xs font-medium border ${cls}" title="${hasOverrides ? "Custom per-channel overrides active" : (meta.found ? "Saved in .env" : "Bot cannot access this channel anymore")}">
+            ${esc(meta.label)}${warn}${hasOverrides ? '<span class="w-1.5 h-1.5 rounded-full bg-ok inline-block ml-0.5"></span>' : ""}
+            <button type="button" title="Per-channel settings & role pings" onclick="openChannelModal('${esc(cid)}')" class="px-1 text-ink-muted hover:text-white transition-colors leading-none text-xs">⚙</button>
             <button type="button" title="Remove channel" onclick="removeSelectedChannel('${esc(cid)}')" class="px-1 text-ink-subtle hover:text-danger transition-colors leading-none text-sm">×</button>
           </span>
         `;
       }).join("");
+    }
+
+    async function openChannelModal(cid) {
+      const meta = findChannelMeta(cid);
+      const ov = channelSettingsCache[cid] || {};
+      document.getElementById("chModalCid").value = cid;
+      document.getElementById("chModalTitle").textContent = meta.label;
+      document.getElementById("chModalSub").textContent = "Customize region, quality filters, and role pings for this channel (blank = global default).";
+      document.getElementById("chCountry").value = ov.country || "";
+      document.getElementById("chMinDisc").value = ov.min_discount ?? "";
+      document.getElementById("chMinRev").value = ov.min_reviews ?? "";
+      document.getElementById("chMinRevPct").value = ov.min_review_percent ?? "";
+      document.getElementById("chMaxPrice").value = ov.max_price ?? "";
+      document.getElementById("chNsfw").value = ov.exclude_nsfw === true ? "true" : (ov.exclude_nsfw === false ? "false" : "");
+
+      const roleSelectIds = ["chFreeRole", "chSaleRole", "chDealRole"];
+      const currentRoles = {
+        chFreeRole: ov.free_role_id || "",
+        chSaleRole: ov.sale_role_id || "",
+        chDealRole: ov.deal_role_id || "",
+      };
+      for (const sid of roleSelectIds) {
+        document.getElementById(sid).innerHTML = '<option value="">Loading server roles...</option>';
+      }
+
+      const modal = document.getElementById("channelSettingsModal");
+      modal.classList.remove("hidden");
+      modal.classList.add("flex");
+
+      let roles = [];
+      if (meta.guildId) {
+        try {
+          const r = await fetch(`/api/guilds/${encodeURIComponent(meta.guildId)}/roles`);
+          const d = await r.json();
+          if (d.ok && Array.isArray(d.roles)) roles = d.roles;
+        } catch {}
+      }
+      const optsHtml = '<option value="">No role ping / inherit global</option>' +
+        roles.map(r => `<option value="${esc(r.id)}" class="bg-surface">@${esc(r.name)}</option>`).join("");
+      for (const sid of roleSelectIds) {
+        const el = document.getElementById(sid);
+        el.innerHTML = optsHtml;
+        if (currentRoles[sid]) {
+          if (!roles.some(r => r.id === currentRoles[sid])) {
+            el.innerHTML += `<option value="${esc(currentRoles[sid])}" class="bg-surface">Role ID ${esc(currentRoles[sid])}</option>`;
+          }
+          el.value = currentRoles[sid];
+        }
+      }
+    }
+
+    function closeChannelModal() {
+      const modal = document.getElementById("channelSettingsModal");
+      modal.classList.add("hidden");
+      modal.classList.remove("flex");
+    }
+
+    async function saveChannelOverrides(e) {
+      e.preventDefault();
+      const cid = document.getElementById("chModalCid").value;
+      const nsfwVal = document.getElementById("chNsfw").value;
+      const payload = {
+        country: document.getElementById("chCountry").value.trim(),
+        min_discount: document.getElementById("chMinDisc").value,
+        min_reviews: document.getElementById("chMinRev").value,
+        min_review_percent: document.getElementById("chMinRevPct").value,
+        max_price: document.getElementById("chMaxPrice").value,
+        exclude_nsfw: nsfwVal === "" ? null : nsfwVal === "true",
+        free_role_id: document.getElementById("chFreeRole").value,
+        sale_role_id: document.getElementById("chSaleRole").value,
+        deal_role_id: document.getElementById("chDealRole").value,
+      };
+      try {
+        const r = await fetch(`/api/channels/${encodeURIComponent(cid)}/settings`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const d = await r.json();
+        showToast(d.message || d.error || "Saved");
+        if (d.ok) {
+          channelSettingsCache = d.channel_settings || {};
+          renderSelectedChannels();
+          closeChannelModal();
+        }
+      } catch {
+        showToast("Failed to save channel settings.");
+      }
+    }
+
+    async function resetChannelOverrides() {
+      const cid = document.getElementById("chModalCid").value;
+      try {
+        const r = await fetch(`/api/channels/${encodeURIComponent(cid)}/settings`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reset: true }),
+        });
+        const d = await r.json();
+        showToast(d.message || d.error || "Reset");
+        if (d.ok) {
+          channelSettingsCache = d.channel_settings || {};
+          renderSelectedChannels();
+          closeChannelModal();
+        }
+      } catch {
+        showToast("Failed to reset channel settings.");
+      }
     }
 
     async function loadChannels(manual = false) {
@@ -1146,6 +1467,7 @@
           return;
         }
         guildsCache = d.guilds || [];
+        channelSettingsCache = d.channel_settings || channelSettingsCache;
         selectedChannelIds = Array.isArray(d.selected_channel_ids)
           ? d.selected_channel_ids
           : (d.selected_channel_id ? [d.selected_channel_id] : []);
@@ -1314,22 +1636,217 @@
         grid.innerHTML = '<p class="text-xs text-ink-subtle col-span-full py-4">No matching deals found.</p>';
         return;
       }
-      grid.innerHTML = filtered.map(d => `
-        <a href="${esc(d.url)}" target="_blank" rel="noopener"
-          class="deal-card-perf group bg-black border border-line hover:border-[#3a3a3a] rounded-xl overflow-hidden flex flex-col transition-colors">
-          ${d.header_image ? `<img src="${esc(d.header_image)}" alt="${esc(d.name)}" loading="lazy" decoding="async" class="w-full aspect-[460/215] object-cover bg-surface-2 block saturate-[0.85] group-hover:saturate-100 transition-[filter] duration-200" />` : ""}
+      grid.innerHTML = filtered.map(d => {
+        const freeCls = d.is_free_to_keep ? "border-ok/50 hover:border-ok" : "border-line hover:border-[#3a3a3a]";
+        const pctCls = d.is_free_to_keep ? "bg-ok text-black" : "bg-white text-black";
+        const revHtml = (d.review_count && d.review_label)
+          ? `<div class="text-[11px] text-ink-muted">⭐ ${esc(d.review_label)} · ${esc(d.review_percent ?? "")}% (${Number(d.review_count).toLocaleString()})</div>`
+          : "";
+        return `
+        <div class="deal-card-perf group bg-black border ${freeCls} rounded-xl overflow-hidden flex flex-col transition-colors">
+          <a href="${esc(d.url)}" target="_blank" rel="noopener" class="block">
+            ${d.header_image ? `<img src="${esc(d.header_image)}" alt="${esc(d.name)}" loading="lazy" decoding="async" class="w-full aspect-[460/215] object-cover bg-surface-2 block saturate-[0.85] group-hover:saturate-100 transition-[filter] duration-200" />` : ""}
+          </a>
           <div class="p-3.5 flex flex-col gap-1 flex-1">
-            ${d.tag ? `<div class="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">${esc(String(d.tag).replace(/^[^\w]+/u, "").trim())}</div>` : ""}
-            <div class="text-[13px] font-medium text-ink group-hover:text-white leading-snug line-clamp-2">${esc(d.name)}</div>
-            ${d.duration ? `<div class="text-[11px] text-ink-subtle">${esc(d.duration)} left</div>` : ""}
+            <div class="flex items-center gap-1.5 flex-wrap">
+              ${d.is_free_to_keep ? `<span class="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-ok/15 text-ok border border-ok/30">FREE TO KEEP</span>` : (d.tag ? `<span class="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">${esc(String(d.tag).replace(/^[^\w]+/u, "").trim())}</span>` : "")}
+              ${d.is_all_time_low ? `<span class="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-warn/15 text-warn border border-warn/30">ALL-TIME LOW</span>` : ""}
+            </div>
+            <a href="${esc(d.url)}" target="_blank" rel="noopener" class="text-[13px] font-medium text-ink group-hover:text-white leading-snug line-clamp-2">${esc(d.name)}</a>
+            ${revHtml}
+            <div class="flex items-center justify-between gap-2 text-[11px] text-ink-subtle">
+              <span>${d.duration ? `${esc(d.duration)} left` : ""}</span>
+              ${d.steamdb_url ? `<a href="${esc(d.steamdb_url)}" target="_blank" rel="noopener" class="hover:text-white transition-colors">SteamDB ↗</a>` : ""}
+            </div>
             <div class="flex items-center gap-2 mt-auto pt-2.5">
-              <span class="bg-white text-black font-bold font-mono text-[11px] px-1.5 py-0.5 rounded">-${esc(d.discount_percent)}%</span>
+              <span class="${pctCls} font-bold font-mono text-[11px] px-1.5 py-0.5 rounded">-${esc(d.discount_percent)}%</span>
               ${d.original_price ? `<span class="text-ink-subtle line-through text-xs">${esc(d.original_price)}</span>` : ""}
-              ${d.final_price ? `<span class="text-white font-semibold text-[13px] ml-auto">${esc(d.final_price)}</span>` : ""}
+              ${d.final_price ? `<span class="${d.is_free_to_keep ? "text-ok" : "text-white"} font-semibold text-[13px] ml-auto">${esc(d.final_price)}</span>` : ""}
             </div>
           </div>
-        </a>
-      `).join("");
+        </div>
+      `;
+      }).join("");
+    }
+
+    // ---------- Seasonal Sales Calendar ----------
+    async function loadSalesCalendar() {
+      try {
+        const r = await fetch("/api/sales");
+        if (r.status === 401) { window.location.reload(); return; }
+        const d = await r.json();
+        const box = document.getElementById("salesCalendarList");
+        const sales = d.sales || [];
+        document.getElementById("navSalesCount").textContent = `${sales.length}`;
+        if (!sales.length) {
+          box.innerHTML = '<li class="py-2 text-xs text-ink-subtle">No seasonal sales scheduled yet. Add one above!</li>';
+          return;
+        }
+        box.innerHTML = sales.map(s => {
+          const badge = s.status === "live"
+            ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-ok/15 text-ok border border-ok/30">LIVE</span>'
+            : (s.status === "upcoming"
+              ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-discord/20 text-indigo-300 border border-discord/40">UPCOMING</span>'
+              : '<span class="px-1.5 py-0.5 rounded text-[10px] font-medium bg-surface-2 text-ink-subtle border border-line">ENDED</span>');
+          const startStr = new Date(s.start).toLocaleDateString();
+          const endStr = new Date(s.end).toLocaleDateString();
+          return `
+            <li class="flex items-center justify-between gap-3 py-2.5">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                  ${badge}
+                  <span class="text-xs font-medium text-white">${esc(s.name)}</span>
+                  <span class="text-[11px] font-mono text-ink-subtle">${esc(s.id)}</span>
+                </div>
+                <div class="text-[11px] text-ink-muted mt-0.5">${esc(startStr)} → ${esc(endStr)} · ${esc(s.duration)}${s.status === "live" ? ` · ${esc(s.countdown)} left` : (s.status === "upcoming" ? ` · in ${esc(s.countdown)}` : "")}</div>
+              </div>
+              <button type="button" onclick="deleteSaleEntry('${esc(s.id)}', '${esc(s.name)}')" class="px-2 py-1 rounded border border-line hover:border-danger/50 text-[11px] text-ink-muted hover:text-danger transition-colors shrink-0">Delete</button>
+            </li>`;
+        }).join("");
+      } catch {
+        // ignore transient errors
+      }
+    }
+
+    async function saveSaleEntry(e) {
+      e.preventDefault();
+      const name = document.getElementById("saleNameInput").value.trim();
+      const startLocal = document.getElementById("saleStartInput").value;
+      const endLocal = document.getElementById("saleEndInput").value;
+      if (!name || !startLocal || !endLocal) return;
+      const startIso = new Date(startLocal).toISOString();
+      const endIso = new Date(endLocal).toISOString();
+      try {
+        const r = await fetch("/api/sales", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, start: startIso, end: endIso }),
+        });
+        const d = await r.json();
+        showToast(d.message || d.error || "Saved");
+        if (d.ok) {
+          document.getElementById("saleForm").reset();
+          await Promise.all([loadSalesCalendar(), loadStatus()]);
+        }
+      } catch {
+        showToast("Failed to save seasonal sale.");
+      }
+    }
+
+    async function deleteSaleEntry(sid, name) {
+      if (!confirm(`Delete "${name}" from sales.json?`)) return;
+      try {
+        const r = await fetch(`/api/sales/${encodeURIComponent(sid)}`, { method: "DELETE" });
+        const d = await r.json();
+        showToast(d.message || d.error || "Deleted");
+        if (d.ok) await Promise.all([loadSalesCalendar(), loadStatus()]);
+      } catch {
+        showToast("Failed to delete seasonal sale.");
+      }
+    }
+
+    // ---------- Interactive Watchlist ----------
+    function onWatchSearchInput() {
+      selectedWatchAppId = "";
+      const q = document.getElementById("watchGameSearch").value.trim();
+      const box = document.getElementById("watchSearchResults");
+      clearTimeout(watchSearchTimer);
+      if (q.length < 2) {
+        box.classList.add("hidden");
+        box.innerHTML = "";
+        return;
+      }
+      watchSearchTimer = setTimeout(async () => {
+        try {
+          const r = await fetch(`/api/steam/search?q=${encodeURIComponent(q)}`);
+          const d = await r.json();
+          const items = d.items || [];
+          if (!items.length) {
+            box.classList.add("hidden");
+            return;
+          }
+          box.innerHTML = items.map(it => `
+            <button type="button" onclick="selectWatchGame('${esc(it.id)}', '${esc(it.name)}')"
+              class="w-full text-left px-3 py-2 hover:bg-surface-3 flex items-center justify-between gap-2 text-xs transition-colors">
+              <span class="text-ink font-medium truncate">${esc(it.name)}</span>
+              <span class="text-ink-subtle font-mono shrink-0">#${esc(it.id)}</span>
+            </button>
+          `).join("");
+          box.classList.remove("hidden");
+        } catch {}
+      }, 280);
+    }
+
+    function selectWatchGame(appid, name) {
+      selectedWatchAppId = String(appid);
+      document.getElementById("watchGameSearch").value = name;
+      const box = document.getElementById("watchSearchResults");
+      box.classList.add("hidden");
+      box.innerHTML = "";
+    }
+
+    async function addWatchlistFromDashboard(e) {
+      e.preventDefault();
+      const btn = document.getElementById("btnAddWatch");
+      const query = selectedWatchAppId || document.getElementById("watchGameSearch").value.trim();
+      if (!query) { showToast("Enter a Steam game name or App ID."); return; }
+      const minDisc = document.getElementById("watchMinDisc").value;
+      const maxPrice = document.getElementById("watchMaxPrice").value;
+      const dm = document.getElementById("watchDmToggle").checked;
+      const guildId = document.getElementById("serverSelect")?.value || "";
+      btn.disabled = true;
+      try {
+        const r = await fetch("/api/watchlist", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            query,
+            min_discount: minDisc ? Number(minDisc) : null,
+            max_price: maxPrice ? Number(maxPrice) : null,
+            dm,
+            guild_id: dm ? "" : guildId,
+          }),
+        });
+        const d = await r.json();
+        showToast(d.message || d.error || "Done");
+        if (d.ok) {
+          selectedWatchAppId = "";
+          document.getElementById("watchlistAddForm").reset();
+          document.getElementById("watchSearchResults").classList.add("hidden");
+          await loadStatus();
+        }
+      } catch {
+        showToast("Failed to add game to watchlist.");
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function deleteWatchlistGame(appid, name) {
+      if (!confirm(`Remove "${name}" from the watchlist?`)) return;
+      try {
+        const r = await fetch(`/api/watchlist/${encodeURIComponent(appid)}`, { method: "DELETE" });
+        const d = await r.json();
+        showToast(d.message || d.error || "Removed");
+        if (d.ok) await loadStatus();
+      } catch {
+        showToast("Failed to remove watchlist game.");
+      }
+    }
+
+    async function clearItadKey() {
+      try {
+        const r = await fetch("/api/settings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ itad_api_key: "", clear_itad_api_key: true }),
+        });
+        const d = await r.json();
+        showToast(d.ok ? "Cleared IsThereAnyDeal API key." : (d.error || "Failed"));
+        if (d.ok) await loadStatus();
+      } catch {
+        showToast("Failed to clear ITAD key.");
+      }
     }
 
     async function runAction(url, btn) {
@@ -1354,13 +1871,22 @@
 
     async function saveSettings(e) {
       e.preventDefault();
+      const itadVal = document.getElementById("cfgItadKey").value.trim();
       const payload = {
         country: document.getElementById("cfgCountry").value,
         min_discount: Number(document.getElementById("cfgMin").value),
         max_per_check: Number(document.getElementById("cfgMax").value),
         check_minutes: Number(document.getElementById("cfgInterval").value),
         expire_fallback_hours: Number(document.getElementById("cfgExpireHours").value),
+        min_reviews: Number(document.getElementById("cfgMinReviews").value || 0),
+        min_review_percent: Number(document.getElementById("cfgMinReviewPct").value || 0),
+        max_price: Number(document.getElementById("cfgMaxPrice").value || 0),
+        exclude_nsfw: document.getElementById("cfgExcludeNsfw").checked,
+        free_role_id: document.getElementById("cfgFreeRole").value.trim(),
+        sale_role_id: document.getElementById("cfgSaleRole").value.trim(),
+        deal_role_id: document.getElementById("cfgDealRole").value.trim(),
       };
+      if (itadVal) payload.itad_api_key = itadVal;
       try {
         const r = await fetch("/api/settings", {
           method: "POST",
@@ -1370,6 +1896,7 @@
         if (r.status === 401) { window.location.reload(); return; }
         const d = await r.json();
         showToast(d.message || d.error || "Saved");
+        document.getElementById("cfgItadKey").value = "";
         settingsLoaded = false;
         await loadStatus();
       } catch (err) {
@@ -1383,6 +1910,7 @@
         const minIndicatorMs = res.justAuthed ? 650 : 450;
         await Promise.all([
           loadStatus(),
+          loadSalesCalendar(),
           new Promise(resolve => setTimeout(resolve, minIndicatorMs)),
         ]);
         hideAuthSplash();

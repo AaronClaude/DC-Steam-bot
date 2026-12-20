@@ -62,6 +62,7 @@ if not _env_session_secret:
         pass
 SESSION_SECRET = _env_session_secret
 SESSION_COOKIE = "steam_bot_session"
+USER_REQUEST_KEY = web.RequestKey("user", dict) if hasattr(web, "RequestKey") else "user"
 
 # Default: persistent browser cookie (365 days) so Discord login is saved across browser & PC restarts.
 # Set SESSION_PERSIST_DAYS=0 in .env if you want browser-session-only cookies instead.
@@ -279,8 +280,8 @@ async def restart_bot_with_token(new_token: str) -> None:
 async def auth_middleware(request: web.Request, handler):
     path = request.path
 
-    # Public routes needed for healthcheck, login gate UI, OAuth flow, and first-time OAuth setup
-    if path in ("/", "/health", "/api/auth/me", "/api/auth/setup") or path.startswith("/auth/"):
+    # Public routes needed for healthcheck, browser icon, login gate UI, OAuth flow, and first-time OAuth setup
+    if path in ("/", "/health", "/favicon.ico", "/favicon.png", "/api/auth/me", "/api/auth/setup") or path.startswith("/auth/"):
         return await handler(request)
 
     # Strictly require Discord OAuth2 configuration AND an authenticated Discord session for ALL /api/* calls
@@ -305,7 +306,7 @@ async def auth_middleware(request: web.Request, handler):
             status=401,
         )
 
-    request["user"] = user
+    request[USER_REQUEST_KEY] = user
     return await handler(request)
 
 
@@ -387,11 +388,11 @@ async def auth_setup_handler(request: web.Request) -> web.Response:
 
 async def auth_login_handler(request: web.Request) -> web.StreamResponse:
     if not _oauth_configured():
-        return web.HTTPFound("/?auth_error=oauth_not_configured")
+        raise web.HTTPFound("/?auth_error=oauth_not_configured")
 
     # Already authenticated in this browser — go straight to the dashboard
     if _get_session_user(request):
-        return web.HTTPFound("/")
+        raise web.HTTPFound("/")
 
     state = secrets.token_urlsafe(24)
     params = urllib.parse.urlencode(
@@ -399,29 +400,37 @@ async def auth_login_handler(request: web.Request) -> web.StreamResponse:
             "client_id": DISCORD_CLIENT_ID,
             "redirect_uri": _redirect_uri(request),
             "response_type": "code",
-            "scope": "identify guilds",
+            "scope": "identify",
             "prompt": "consent",
             "state": state,
         }
     )
     resp = web.HTTPFound(f"https://discord.com/api/oauth2/authorize?{params}")
-    resp.set_cookie("oauth_state", state, path="/", max_age=300, httponly=True, samesite="Lax")
-    return resp
+    resp.set_cookie(
+        "oauth_state",
+        state,
+        path="/",
+        max_age=300,
+        httponly=True,
+        samesite="Lax",
+        secure=(request.headers.get("X-Forwarded-Proto", request.scheme) == "https"),
+    )
+    raise resp
 
 
 async def auth_callback_handler(request: web.Request) -> web.StreamResponse:
     if not _oauth_configured():
-        return web.HTTPFound("/?auth_error=oauth_not_configured")
+        raise web.HTTPFound("/?auth_error=oauth_not_configured")
 
     error = request.query.get("error")
     if error:
-        return web.HTTPFound(f"/?auth_error={urllib.parse.quote(error)}")
+        raise web.HTTPFound(f"/?auth_error={urllib.parse.quote(error)}")
 
     code = request.query.get("code", "")
     state = request.query.get("state", "")
     expected_state = request.cookies.get("oauth_state", "")
     if not code or not state or not expected_state or not secrets.compare_digest(state, expected_state):
-        return web.HTTPFound("/?auth_error=invalid_state")
+        raise web.HTTPFound("/?auth_error=invalid_state")
 
     try:
         # Exchange authorization code for access token (with fast retry on flaky network edges)
@@ -441,11 +450,11 @@ async def auth_callback_handler(request: web.Request) -> web.StreamResponse:
             err_detail = str(token_data.get("error", "")) if isinstance(token_data, dict) else ""
             bot.log.error("Discord OAuth token exchange failed: HTTP %d (%s)", status, err_detail)
             code_param = "invalid_client" if err_detail == "invalid_client" else "token_exchange_failed"
-            return web.HTTPFound(f"/?auth_error={code_param}")
+            raise web.HTTPFound(f"/?auth_error={code_param}")
 
         access_token = token_data.get("access_token")
         if not access_token:
-            return web.HTTPFound("/?auth_error=no_access_token")
+            raise web.HTTPFound("/?auth_error=no_access_token")
 
         # Fetch authorized Discord user profile
         ustatus, user_data = await _discord_rest_json(
@@ -454,16 +463,18 @@ async def auth_callback_handler(request: web.Request) -> web.StreamResponse:
             headers={"Authorization": f"Bearer {access_token}"},
         )
         if ustatus != 200 or not isinstance(user_data, dict):
-            return web.HTTPFound("/?auth_error=profile_fetch_failed")
+            raise web.HTTPFound("/?auth_error=profile_fetch_failed")
+    except web.HTTPException:
+        raise
     except Exception:
         bot.log.exception("Discord OAuth callback error")
-        return web.HTTPFound("/?auth_error=oauth_exception")
+        raise web.HTTPFound("/?auth_error=oauth_exception")
 
     uid = str(user_data.get("id", ""))
     if ALLOWED_DISCORD_IDS:
         if uid not in ALLOWED_DISCORD_IDS:
             bot.log.warning("Unauthorized Discord login attempt by user ID %s (%s)", uid, user_data.get("username"))
-            return web.HTTPFound("/?auth_error=not_authorized")
+            raise web.HTTPFound("/?auth_error=not_authorized")
     elif AUTO_LOCK_FIRST_USER and uid.isdigit():
         ALLOWED_DISCORD_IDS.add(uid)
         bot.save_env_var("ALLOWED_DISCORD_IDS", uid)
@@ -490,16 +501,17 @@ async def auth_callback_handler(request: web.Request) -> web.StreamResponse:
     # Automatically connect the bot upon login if a saved token is present and it isn't running yet
     if bot.TOKEN and _bot_state() in ("stopped", "error"):
         start_bot_background()
-    return resp
+    raise resp
 
 
 async def auth_logout_handler(request: web.Request) -> web.StreamResponse:
     if request.method == "POST":
         resp = web.json_response({"ok": True, "message": "Signed out."})
-    else:
-        resp = web.HTTPFound("/")
+        resp.del_cookie(SESSION_COOKIE, path="/")
+        return resp
+    resp = web.HTTPFound("/")
     resp.del_cookie(SESSION_COOKIE, path="/")
-    return resp
+    raise resp
 
 
 async def _discord_rest_json(
@@ -594,6 +606,23 @@ async def index_handler(request: web.Request) -> web.StreamResponse:
     return web.FileResponse(WEB_DIR / "index.html")
 
 
+async def favicon_png_handler(request: web.Request) -> web.StreamResponse:
+    icon_path = WEB_DIR / "favicon.png"
+    if not icon_path.exists():
+        raise web.HTTPNotFound()
+    return web.FileResponse(icon_path, headers={"Cache-Control": "public, max-age=86400"})
+
+
+async def favicon_ico_handler(request: web.Request) -> web.StreamResponse:
+    ico_path = WEB_DIR / "favicon.ico"
+    if ico_path.exists():
+        return web.FileResponse(ico_path, headers={"Cache-Control": "public, max-age=86400"})
+    png_path = WEB_DIR / "favicon.png"
+    if png_path.exists():
+        return web.FileResponse(png_path, headers={"Cache-Control": "public, max-age=86400"})
+    raise web.HTTPNotFound()
+
+
 async def health_handler(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "bot_state": _bot_state()})
 
@@ -605,9 +634,14 @@ async def status_handler(request: web.Request) -> web.Response:
     next_sale = upcoming[0] if upcoming else None
     watchlist = bot.load_watchlist()
     watched_list = [
-        {"appid": aid, "name": info.get("name", f"App {aid}"), "watchers": len(info.get("users", []))}
+        {
+            "appid": aid,
+            "name": info.get("name", f"App {aid}"),
+            "watchers": len(info.get("watchers", [])),
+            "entries": info.get("watchers", []),
+        }
         for aid, info in watchlist.items()
-        if info.get("users")
+        if info.get("watchers")
     ]
 
     last_fetch = dict(bot.LAST_FETCH)
@@ -633,6 +667,7 @@ async def status_handler(request: web.Request) -> web.Response:
             "guild_count": len(bot.bot.guilds) if bot.bot.is_ready() else 0,
             "has_token": bool(bot.TOKEN),
             "scheduler_running": bot.check_sales.is_running(),
+            "check_running": bot.is_check_running(),
             "oauth_configured": _oauth_configured(),
             "config": {
                 "channel_id": str(bot.CHANNEL_ID) if bot.CHANNEL_ID else "",
@@ -644,7 +679,17 @@ async def status_handler(request: web.Request) -> web.Response:
                 "check_minutes": bot.CHECK_MINUTES,
                 "max_per_check": bot.MAX_PER_CHECK,
                 "expire_fallback_hours": bot.EXPIRE_FALLBACK_HOURS,
+                "min_reviews": bot.MIN_REVIEWS,
+                "min_review_percent": bot.MIN_REVIEW_PERCENT,
+                "max_price": bot.MAX_PRICE,
+                "exclude_nsfw": bot.EXCLUDE_NSFW,
+                "free_role_id": bot.FREE_ROLE_ID,
+                "sale_role_id": bot.SALE_ROLE_ID,
+                "deal_role_id": bot.DEAL_ROLE_ID,
+                "has_itad_key": bool(bot.ITAD_API_KEY),
+                "data_dir": str(bot.DATA_DIR),
             },
+            "channel_settings": bot.load_channel_settings(),
             "active_sale": (
                 {
                     "id": sale["id"],
@@ -803,6 +848,7 @@ async def channels_handler(request: web.Request) -> web.Response:
             "bot_invite_url": _bot_invite_url(),
             "selected_channel_id": str(bot.CHANNEL_ID) if bot.CHANNEL_ID else "",
             "selected_channel_ids": [str(c) for c in bot.CHANNEL_IDS],
+            "channel_settings": bot.load_channel_settings(),
             "guilds": guilds_out,
         }
     )
@@ -957,10 +1003,14 @@ async def deals_handler(request: web.Request) -> web.Response:
     except ValueError:
         limit = 30
 
+    min_disc_param = request.query.get("min_discount")
+    min_disc = int(min_disc_param) if min_disc_param and min_disc_param.isdigit() else None
+    search_param = request.query.get("search") or None
+
     now = datetime.now(timezone.utc)
     sale = bot.active_sale(now)
     try:
-        deals = await bot.fetch_deals(limit=limit)
+        deals = await bot.fetch_deals(limit=limit, min_discount=min_disc, search=search_param)
     except Exception as exc:
         return web.json_response({"ok": False, "error": str(exc), "deals": []}, status=502)
 
@@ -991,10 +1041,16 @@ async def deals_handler(request: web.Request) -> web.Response:
                 "tag": d.get("_tag"),
                 "discount_percent": d.get("discount_percent", 0),
                 "original_price": orig_str,
-                "final_price": final_str,
+                "final_price": "FREE!" if bot.is_free_to_keep(d) else final_str,
                 "duration": duration,
                 "url": bot.steam_item_url(d),
+                "steamdb_url": bot.steamdb_item_url(d),
                 "header_image": d.get("header_image"),
+                "review_count": d.get("review_count"),
+                "review_percent": d.get("review_percent"),
+                "review_label": d.get("review_label"),
+                "is_free_to_keep": bot.is_free_to_keep(d),
+                "is_all_time_low": bool(d.get("is_all_time_low")),
             }
         )
 
@@ -1040,6 +1096,11 @@ async def check_now_handler(request: web.Request) -> web.Response:
         return web.json_response({"ok": False, "error": "Bot is not connected to Discord yet."}, status=400)
     if not bot.CHANNEL_IDS:
         return web.json_response({"ok": False, "error": "Please select a Discord channel first."}, status=400)
+    if bot.is_check_running():
+        return web.json_response(
+            {"ok": False, "error": "A Steam deal check is already in progress. Please wait a moment."},
+            status=409,
+        )
     bot.log.info("Manual check & post triggered from Web Dashboard.")
     await bot._run_check_sales_cycle()
     return web.json_response(
@@ -1112,18 +1173,280 @@ async def settings_handler(request: web.Request) -> web.Response:
         if "expire_fallback_hours" in body:
             bot.EXPIRE_FALLBACK_HOURS = max(1, min(720, int(body["expire_fallback_hours"])))
             bot.save_env_var("EXPIRE_FALLBACK_HOURS", str(bot.EXPIRE_FALLBACK_HOURS))
+        if "min_reviews" in body:
+            bot.MIN_REVIEWS = max(0, int(body["min_reviews"] or 0))
+            bot.save_env_var("MIN_REVIEWS", str(bot.MIN_REVIEWS))
+        if "min_review_percent" in body:
+            bot.MIN_REVIEW_PERCENT = max(0, min(100, int(body["min_review_percent"] or 0)))
+            bot.save_env_var("MIN_REVIEW_PERCENT", str(bot.MIN_REVIEW_PERCENT))
+        if "max_price" in body:
+            bot.MAX_PRICE = max(0.0, float(body["max_price"] or 0.0))
+            bot.save_env_var("MAX_PRICE", f"{bot.MAX_PRICE:g}")
+        if "exclude_nsfw" in body:
+            bot.EXCLUDE_NSFW = bool(body["exclude_nsfw"])
+            bot.save_env_var("EXCLUDE_NSFW", "true" if bot.EXCLUDE_NSFW else "false")
+        if "free_role_id" in body:
+            bot.FREE_ROLE_ID = bot._clean_role_id(body["free_role_id"])
+            bot.save_env_var("FREE_ROLE_ID", bot.FREE_ROLE_ID)
+        if "sale_role_id" in body:
+            bot.SALE_ROLE_ID = bot._clean_role_id(body["sale_role_id"])
+            bot.save_env_var("SALE_ROLE_ID", bot.SALE_ROLE_ID)
+        if "deal_role_id" in body:
+            bot.DEAL_ROLE_ID = bot._clean_role_id(body["deal_role_id"])
+            bot.save_env_var("DEAL_ROLE_ID", bot.DEAL_ROLE_ID)
+        if "itad_api_key" in body:
+            val = str(body["itad_api_key"] or "").strip()
+            if val or body.get("clear_itad_api_key"):
+                bot.ITAD_API_KEY = val
+                bot.save_env_var("ITAD_API_KEY", val)
     except (ValueError, TypeError) as exc:
         return web.json_response({"ok": False, "error": f"Invalid setting value: {exc}"}, status=400)
 
     bot.log.info(
-        "Updated settings from Web Dashboard: country=%s, min=%d%%, max=%d, interval=%gm, expire_fallback=%dh",
+        "Updated settings: country=%s, min=%d%%, max=%d, interval=%gm, min_reviews=%d, min_rev_pct=%d%%, max_price=%g, nsfw_excluded=%s",
         bot.COUNTRY,
         bot.MIN_DISCOUNT,
         bot.MAX_PER_CHECK,
         bot.CHECK_MINUTES,
-        bot.EXPIRE_FALLBACK_HOURS,
+        bot.MIN_REVIEWS,
+        bot.MIN_REVIEW_PERCENT,
+        bot.MAX_PRICE,
+        bot.EXCLUDE_NSFW,
     )
     return web.json_response({"ok": True, "message": "Settings updated and saved to .env."})
+
+
+# ---------- Seasonal Sales Calendar API (sales.json CRUD) ----------
+async def sales_list_handler(request: web.Request) -> web.Response:
+    now = datetime.now(timezone.utc)
+    out = []
+    for s in sorted(bot.load_sales(), key=lambda x: x["start"]):
+        if s["start"] <= now < s["end"]:
+            status = "live"
+            rem = bot.format_duration(s["end"] - now)
+        elif s["start"] > now:
+            status = "upcoming"
+            rem = bot.format_duration(s["start"] - now)
+        else:
+            status = "ended"
+            rem = "Ended"
+        out.append(
+            {
+                "id": s["id"],
+                "name": s["name"],
+                "start": s["start"].isoformat(),
+                "end": s["end"].isoformat(),
+                "duration": bot.format_duration(s["end"] - s["start"]),
+                "status": status,
+                "countdown": rem,
+            }
+        )
+    return web.json_response({"ok": True, "sales": out})
+
+
+async def sales_upsert_handler(request: web.Request) -> web.Response:
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "Invalid JSON body."}, status=400)
+
+    name = str(body.get("name", "")).strip()
+    start = str(body.get("start", "")).strip()
+    end = str(body.get("end", "")).strip()
+    sid = str(body.get("id", "")).strip()
+    if not name or not start or not end:
+        return web.json_response({"ok": False, "error": "Sale name, start, and end are required."}, status=400)
+
+    existing = bot.load_sales_raw()
+    new_entry = {"id": sid, "name": name, "start": start, "end": end}
+    if sid:
+        existing = [e for e in existing if e["id"] != sid]
+    existing.append(new_entry)
+    try:
+        saved = bot.save_sales(existing)
+    except ValueError as exc:
+        return web.json_response({"ok": False, "error": str(exc)}, status=400)
+
+    bot.log.info("Saved seasonal sale '%s' to sales.json.", name)
+    return web.json_response({"ok": True, "sales": saved, "message": f"Saved seasonal sale '{name}'."})
+
+
+async def sales_delete_handler(request: web.Request) -> web.Response:
+    sid = request.match_info.get("sale_id", "").strip()
+    existing = bot.load_sales_raw()
+    remaining = [e for e in existing if e["id"] != sid]
+    if len(remaining) == len(existing):
+        return web.json_response({"ok": False, "error": f"Sale '{sid}' not found."}, status=404)
+    saved = bot.save_sales(remaining)
+    bot.log.info("Deleted seasonal sale '%s' from sales.json.", sid)
+    return web.json_response({"ok": True, "sales": saved, "message": f"Deleted sale '{sid}'."})
+
+
+# ---------- Interactive Watchlist & Steam Search API ----------
+async def steam_search_handler(request: web.Request) -> web.Response:
+    q = (request.query.get("q") or "").strip()
+    if len(q) < 2:
+        return web.json_response({"ok": True, "items": []})
+    try:
+        items = await bot.search_steam_games(q, limit=10, timeout=6.0)
+        return web.json_response({"ok": True, "items": items})
+    except Exception as exc:
+        return web.json_response({"ok": False, "error": str(exc), "items": []}, status=502)
+
+
+async def watchlist_add_handler(request: web.Request) -> web.Response:
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "Invalid JSON body."}, status=400)
+
+    query = str(body.get("appid") or body.get("query") or "").strip()
+    if not query:
+        return web.json_response({"ok": False, "error": "Game name or Steam App ID is required."}, status=400)
+
+    try:
+        found = await bot.search_steam_game(query)
+    except Exception as exc:
+        return web.json_response({"ok": False, "error": f"Steam lookup failed: {exc}"}, status=502)
+    if not found:
+        return web.json_response({"ok": False, "error": f"No Steam game found for '{query}'."}, status=404)
+
+    session_user = request.get(USER_REQUEST_KEY) or {}
+    uid_str = str(body.get("user_id") or session_user.get("id") or "").strip()
+    if not uid_str.isdigit():
+        return web.json_response({"ok": False, "error": "Could not determine Discord user ID."}, status=400)
+
+    gid_raw = str(body.get("guild_id") or "").strip()
+    guild_id = int(gid_raw) if gid_raw.isdigit() else None
+    min_disc = int(body["min_discount"]) if body.get("min_discount") not in (None, "") else None
+    max_price = float(body["max_price"]) if body.get("max_price") not in (None, "") else None
+    dm = bool(body.get("dm", False))
+
+    is_new, watcher = bot.add_watcher(
+        found["id"],
+        found["name"],
+        int(uid_str),
+        guild_id=guild_id,
+        min_discount=min_disc,
+        max_price=max_price,
+        dm=dm,
+    )
+    verb = "Added" if is_new else "Updated"
+    bot.log.info("%s '%s' (%s) in watchlist from Web Dashboard.", verb, found["name"], found["id"])
+    return web.json_response(
+        {
+            "ok": True,
+            "appid": str(found["id"]),
+            "name": found["name"],
+            "watcher": watcher,
+            "message": f"{verb} '{found['name']}' in watchlist.",
+        }
+    )
+
+
+async def watchlist_delete_handler(request: web.Request) -> web.Response:
+    aid = request.match_info.get("appid", "").strip()
+    uid_param = (request.query.get("user_id") or "").strip()
+    uid = int(uid_param) if uid_param.isdigit() else None
+    removed = bot.remove_watchlist_game(aid, user_id=uid)
+    if not removed:
+        return web.json_response({"ok": False, "error": f"App ID {aid} not found in watchlist."}, status=404)
+    bot.log.info("Removed App ID %s from watchlist via Web Dashboard.", aid)
+    return web.json_response({"ok": True, "message": f"Removed game ({aid}) from watchlist."})
+
+
+# ---------- Per-Channel Settings & Guild Roles API ----------
+async def guild_roles_handler(request: web.Request) -> web.Response:
+    gid_str = request.match_info.get("guild_id", "").strip()
+    if not gid_str.isdigit():
+        return web.json_response({"ok": False, "error": "Invalid guild ID."}, status=400)
+    gid = int(gid_str)
+    roles_out: list[dict] = []
+
+    if bot.bot.is_ready():
+        guild = bot.bot.get_guild(gid)
+        if guild is not None:
+            for r in sorted(guild.roles, key=lambda x: x.position, reverse=True):
+                if r.is_default() or r.managed:
+                    continue
+                roles_out.append({"id": str(r.id), "name": r.name, "color": f"#{r.color.value:06x}" if r.color.value else ""})
+            return web.json_response({"ok": True, "roles": roles_out})
+
+    if not bot.TOKEN:
+        return web.json_response({"ok": False, "error": "Bot token not configured.", "roles": []}, status=400)
+    try:
+        status, raw_roles = await _discord_rest_json(
+            "GET",
+            f"{DISCORD_API}/guilds/{gid}/roles",
+            headers={"Authorization": f"Bot {bot.TOKEN}"},
+        )
+        if status == 200 and isinstance(raw_roles, list):
+            for r in sorted(raw_roles, key=lambda x: int(x.get("position", 0)), reverse=True):
+                if str(r.get("id")) == str(gid) or r.get("managed"):
+                    continue
+                col = int(r.get("color", 0))
+                roles_out.append({"id": str(r["id"]), "name": r.get("name", ""), "color": f"#{col:06x}" if col else ""})
+        return web.json_response({"ok": True, "roles": roles_out})
+    except Exception as exc:
+        return web.json_response({"ok": False, "error": str(exc), "roles": []}, status=502)
+
+
+async def channel_settings_get_handler(request: web.Request) -> web.Response:
+    return web.json_response({"ok": True, "channel_settings": bot.load_channel_settings()})
+
+
+async def channel_settings_save_handler(request: web.Request) -> web.Response:
+    cid = request.match_info.get("channel_id", "").strip()
+    if not cid.isdigit():
+        return web.json_response({"ok": False, "error": "Invalid channel ID."}, status=400)
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "Invalid JSON body."}, status=400)
+
+    all_cfg = bot.load_channel_settings()
+    if body.get("reset"):
+        all_cfg.pop(cid, None)
+        bot.save_channel_settings(all_cfg)
+        bot.log.info("Reset per-channel overrides for channel %s to global defaults.", cid)
+        return web.json_response({"ok": True, "channel_settings": all_cfg, "message": "Channel reset to global defaults."})
+
+    override: dict = {}
+    try:
+        if body.get("country") not in (None, ""):
+            override["country"] = str(body["country"]).strip().upper()[:2]
+        if body.get("min_discount") not in (None, ""):
+            override["min_discount"] = max(1, min(99, int(body["min_discount"])))
+        if body.get("min_reviews") not in (None, ""):
+            override["min_reviews"] = max(0, int(body["min_reviews"]))
+        if body.get("min_review_percent") not in (None, ""):
+            override["min_review_percent"] = max(0, min(100, int(body["min_review_percent"])))
+        if body.get("max_price") not in (None, ""):
+            override["max_price"] = max(0.0, float(body["max_price"]))
+        if body.get("exclude_nsfw") is not None:
+            override["exclude_nsfw"] = bool(body["exclude_nsfw"])
+        for rk in ("free_role_id", "sale_role_id", "deal_role_id"):
+            if rk in body and body[rk] is not None:
+                cleaned_rid = bot._clean_role_id(body[rk])
+                if cleaned_rid:
+                    override[rk] = cleaned_rid
+    except (ValueError, TypeError) as exc:
+        return web.json_response({"ok": False, "error": f"Invalid channel setting value: {exc}"}, status=400)
+
+    if override:
+        all_cfg[cid] = override
+    else:
+        all_cfg.pop(cid, None)
+    bot.save_channel_settings(all_cfg)
+    bot.log.info("Saved per-channel overrides for channel %s: %s", cid, override or "global defaults")
+    return web.json_response(
+        {
+            "ok": True,
+            "channel_settings": all_cfg,
+            "effective": bot.get_effective_channel_config(cid),
+            "message": f"Saved custom settings for channel {cid}.",
+        }
+    )
 
 
 # ---------- app lifecycle ----------
@@ -1155,6 +1478,8 @@ async def on_cleanup(app: web.Application) -> None:
 def create_app() -> web.Application:
     app = web.Application(middlewares=[auth_middleware])
     app.router.add_get("/", index_handler)
+    app.router.add_get("/favicon.png", favicon_png_handler)
+    app.router.add_get("/favicon.ico", favicon_ico_handler)
     app.router.add_get("/health", health_handler)
 
     # Discord OAuth2 routes
@@ -1174,6 +1499,15 @@ def create_app() -> web.Application:
     app.router.add_get("/api/channels", channels_handler)
     app.router.add_post("/api/channels", set_channel_handler)
     app.router.add_post("/api/channel", set_channel_handler)
+    app.router.add_get("/api/channels/settings", channel_settings_get_handler)
+    app.router.add_post("/api/channels/{channel_id}/settings", channel_settings_save_handler)
+    app.router.add_get("/api/guilds/{guild_id}/roles", guild_roles_handler)
+    app.router.add_get("/api/sales", sales_list_handler)
+    app.router.add_post("/api/sales", sales_upsert_handler)
+    app.router.add_delete("/api/sales/{sale_id}", sales_delete_handler)
+    app.router.add_get("/api/steam/search", steam_search_handler)
+    app.router.add_post("/api/watchlist", watchlist_add_handler)
+    app.router.add_delete("/api/watchlist/{appid}", watchlist_delete_handler)
     app.router.add_post("/api/actions/check", check_now_handler)
     app.router.add_post("/api/actions/test-channel", test_channel_handler)
     app.router.add_post("/api/actions/cleanup", cleanup_handler)

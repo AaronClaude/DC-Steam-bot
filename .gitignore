@@ -6,10 +6,12 @@
 seen_deals.json
 sent_messages.json
 watchlist.json
+channel_settings.json
 *.json.tmp
 
 # Python / virtual environments
 __pycache__/
+.pytest_cache/
 *.py[cod]
 .venv/
 venv/
